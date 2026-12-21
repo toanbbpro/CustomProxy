@@ -96,21 +96,7 @@ func main() {
 		return
 	}
 
-	if !shouldSkipElevate() && !checkAdmin() {
-		elevateAdmin()
-		return
-	}
-
-	loadConfig()
 	app := NewApp()
-
-	go func() {
-		domains := loadDomainsFromFile()
-		updateHosts(domains, true)
-		if !IsServiceRunning() {
-			runProxy()
-		}
-	}()
 
 	opts := &options.App{
 		Title:            "Custom Proxy v1.4.1 - by ToanBB",
@@ -119,7 +105,21 @@ func main() {
 		DisableResize:    true,
 		AssetServer:      &assetserver.Options{Assets: assets},
 		BackgroundColour: &options.RGBA{R: 27, G: 40, B: 56, A: 1},
-		OnStartup:        app.startup,
+		OnStartup: func(ctx context.Context) {
+			if !shouldSkipElevate() && !checkAdmin() {
+				elevateAdmin()
+				return
+			}
+			loadConfig()
+			app.startup(ctx)
+			go func() {
+				domains := loadDomainsFromFile()
+				updateHosts(domains, true)
+				if !IsServiceRunning() {
+					runProxy()
+				}
+			}()
+		},
 		OnShutdown: func(ctx context.Context) {
 			closeLogFile()
 			if !IsServiceRunning() {

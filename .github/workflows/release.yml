@@ -42,7 +42,7 @@ jobs:
       - name: Install WiX Toolset
         shell: pwsh
         run: |
-          dotnet tool install --global wix
+          dotnet tool install --global wix --version 5.0.2
           "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Sync Version
@@ -79,11 +79,12 @@ jobs:
           go test -v ./...
 
       - name: Build Windows App with Wails
-        run: wails build -platform windows/amd64 -s
+        run: wails build -platform windows/amd64 -o CustomProxy.exe -skipbindings -s
 
       - name: Build Windows MSI & ZIP
         shell: pwsh
         run: |
+          Get-ChildItem build/bin
           $root = (Get-Location).Path
           wix build build/windows/installer/customproxy.wxs -arch x64 -d Version=${{ steps.version.outputs.ver4 }} -d RootDir="$root" -o CustomProxy-Windows-x64.msi
           Compress-Archive -Path build/bin/CustomProxy.exe, domains.txt -DestinationPath CustomProxy-Windows-x64.zip -Force
@@ -146,7 +147,7 @@ jobs:
           go test -v ./...
 
       - name: Build Universal macOS App with Wails
-        run: wails build -platform darwin/universal -s
+        run: wails build -platform darwin/universal -skipbindings -s
 
       - name: Prepare & Ad-hoc Sign App Bundle
         id: bundle
