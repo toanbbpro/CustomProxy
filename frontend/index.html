@@ -2,132 +2,628 @@
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
-    <title>Custom Proxy v1.4.1 - DPI Bypass</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Custom Proxy - DPI Bypass</title>
     <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; background: #2a475e; color: #fff; margin: 0; padding: 0; user-select: none; overflow: hidden; }
-        .card { padding: 20px; width: 100%; height: 100vh; box-sizing: border-box; position: relative; }
-        .lang-switch { position: absolute; top: 15px; right: 20px; }
-        .lang-flag-btn { background: #1b2838; border: 1px solid #3c5a75; padding: 5px 8px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s ease; }
-        .lang-flag-btn svg { width: 22px; height: 15px; border-radius: 2px; display: block; }
-        .lang-flag-btn:hover { background: #2a475e; border-color: #66c0f4; transform: scale(1.08); }
-        h2 { text-align: center; margin: 0 0 16px 0; color: #66c0f4; font-size: 20px; }
-        .status-badge { background: #4c6b22; color: #a4d007; text-align: center; padding: 8px; border-radius: 4px; font-weight: bold; font-size: 13px; margin-bottom: 14px; }
-        .domain-box { margin-bottom: 12px; }
-        .domain-box label { display: block; font-size: 12px; color: #66c0f4; margin-bottom: 6px; font-weight: bold; }
-        .domain-textarea { width: 100%; height: 80px; background: #101822; border: 1px solid #3c5a75; border-radius: 4px; color: #a4d007; font-family: Menlo, Monaco, Consolas, monospace; font-size: 12px; padding: 8px; box-sizing: border-box; resize: none; -webkit-user-select: text; user-select: text; }
-        .domain-textarea:focus { border-color: #66c0f4; outline: none; }
-        .btn-save-domain { width: 100%; background: #a4d007; color: #1b2838; border: none; padding: 8px; font-weight: bold; border-radius: 4px; cursor: pointer; margin-top: 6px; font-size: 12px; }
-        .btn-save-domain:hover { background: #bbf008; }
-        .row { display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.2); padding: 10px 12px; border-radius: 5px; margin-bottom: 12px; }
-        .service-group { display: flex; gap: 10px; border-top: 1px solid #3c5a75; padding-top: 12px; }
-        .btn-action { background: #3c5a75; border: none; color: #fff; padding: 8px 12px; font-weight: bold; border-radius: 4px; cursor: pointer; font-size: 12px; }
-        .btn-action:hover { background: #4a7092; }
-        .btn-install { background: #66c0f4; color: #1b2838; flex: 1; }
-        .btn-install:hover { background: #71d5ff; }
-        .btn-uninstall { background: #a84343; flex: 1; }
-        .btn-uninstall:hover { background: #c04d4d; }
-        .btn-test { background: #6b8e23; flex: 1; }
-        .btn-test:hover { background: #7ba32c; }
-        .btn-test-doh { background: #8b6914; flex: 1; }
-        .btn-test-doh:hover { background: #a37d1a; }
-        .footer-link { text-align: center; margin-top: 12px; font-size: 11px; display: flex; justify-content: center; gap: 14px; }
-        .footer-link a { color: #8f98a0; text-decoration: none; cursor: pointer; }
-        .footer-link a:hover { color: #66c0f4; text-decoration: underline; }
-        .modal-actions { display: flex; gap: 8px; }
-        .btn-modal-update { background: #a4d007; color: #1b2838; flex: 1; padding: 8px 0; font-weight: bold; border: none; border-radius: 4px; cursor: pointer; }
-        .btn-modal-update:hover { background: #bbf008; }
-        .btn-modal-update:disabled { opacity: 0.6; cursor: wait; }
-        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.75); display: flex; align-items: center; justify-content: center; z-index: 999; backdrop-filter: blur(3px); }
+        :root {
+            --bg-app: #1b2838;
+            --bg-card: #223548;
+            --bg-surface: #172330;
+            --bg-input: #0f1720;
+            --border-subtle: #334e68;
+            --border-focus: #66c0f4;
+            --text-primary: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --text-muted: #b8c7d4;
+            --accent-blue: #66c0f4;
+            --accent-blue-hover: #82cdf8;
+            --accent-lime: #a4d007;
+            --accent-lime-hover: #b6e314;
+            --accent-green-bg: #1e3a1e;
+            --accent-green-border: #3d7a3d;
+            --accent-green-text: #86efac;
+            --btn-secondary: #2c445c;
+            --btn-secondary-hover: #385573;
+            --btn-danger: #992e2e;
+            --btn-danger-hover: #b53838;
+            --radius-sm: 6px;
+            --radius-md: 8px;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+            background: var(--bg-app);
+            color: var(--text-primary);
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            font-size: 13px;
+            line-height: 1.45;
+        }
+
+        button, input, textarea {
+            font-family: inherit;
+        }
+
+        button:focus-visible,
+        a:focus-visible,
+        input:focus-visible,
+        textarea:focus-visible {
+            outline: 2px solid var(--border-focus);
+            outline-offset: 2px;
+        }
+
+        .card {
+            padding: 16px 20px 14px;
+            width: 100%;
+            min-height: 100vh;
+            background: linear-gradient(180deg, var(--bg-card) 0%, var(--bg-app) 100%);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            position: relative;
+        }
+
+        .header {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            min-height: 30px;
+        }
+
+        h1 {
+            margin: 0;
+            color: var(--accent-blue);
+            font-size: 18px;
+            font-weight: 700;
+            letter-spacing: -0.01em;
+        }
+
+        .lang-switch {
+            position: absolute;
+            right: 0;
+            top: 50%;
+            transform: translateY(-50%);
+        }
+
+        .lang-flag-btn {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            padding: 5px 8px;
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 28px;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+
+        .lang-flag-btn svg {
+            width: 22px;
+            height: 15px;
+            border-radius: 2px;
+            display: block;
+        }
+
+        .lang-flag-btn:hover {
+            background: var(--btn-secondary);
+            border-color: var(--border-focus);
+        }
+
+        .status-badge {
+            background: var(--accent-green-bg);
+            border: 1px solid var(--accent-green-border);
+            color: var(--accent-green-text);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 7px 12px;
+            border-radius: var(--radius-sm);
+            font-weight: 600;
+            font-size: 12.5px;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #4ade80;
+            flex-shrink: 0;
+        }
+
+        .domain-box {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .domain-box label {
+            display: block;
+            font-size: 12px;
+            color: var(--text-secondary);
+            font-weight: 600;
+        }
+
+        .domain-textarea {
+            width: 100%;
+            height: 88px;
+            background: var(--bg-input);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-sm);
+            color: #bef264;
+            font-family: Menlo, Monaco, Consolas, monospace;
+            font-size: 12px;
+            line-height: 1.5;
+            padding: 8px 10px;
+            resize: none;
+            -webkit-user-select: text;
+            user-select: text;
+            transition: border-color 0.15s ease;
+        }
+
+        .domain-textarea:focus {
+            border-color: var(--border-focus);
+            outline: none;
+        }
+
+        .btn {
+            border: none;
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 12.5px;
+            padding: 8px 12px;
+            min-height: 34px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: background-color 0.15s ease, opacity 0.15s ease;
+        }
+
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
+        .btn svg {
+            width: 14px;
+            height: 14px;
+            flex-shrink: 0;
+        }
+
+        .btn-primary {
+            width: 100%;
+            background: var(--accent-lime);
+            color: #0f1720;
+            font-weight: 700;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            background: var(--accent-lime-hover);
+        }
+
+        .row {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            background: var(--bg-surface);
+            border: 1px solid rgba(51, 78, 104, 0.6);
+            padding: 8px 12px;
+            border-radius: var(--radius-sm);
+        }
+
+        .toggle-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12.5px;
+            color: var(--text-primary);
+            cursor: pointer;
+            min-height: 24px;
+        }
+
+        .toggle-label input[type="checkbox"] {
+            width: 15px;
+            height: 15px;
+            margin: 0;
+            accent-color: var(--accent-blue);
+            cursor: pointer;
+        }
+
+        .btn-secondary {
+            background: var(--btn-secondary);
+            color: var(--text-primary);
+        }
+
+        .btn-secondary:hover:not(:disabled) {
+            background: var(--btn-secondary-hover);
+        }
+
+        .btn-open-log {
+            margin-left: auto;
+            padding: 6px 12px;
+            min-height: 30px;
+        }
+
+        .action-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            padding-top: 8px;
+            border-top: 1px solid var(--border-subtle);
+        }
+
+        .btn-install {
+            background: var(--accent-blue);
+            color: #0f1720;
+            font-weight: 700;
+        }
+
+        .btn-install:hover:not(:disabled) {
+            background: var(--accent-blue-hover);
+        }
+
+        .btn-uninstall {
+            background: var(--btn-danger);
+            color: #fff;
+        }
+
+        .btn-uninstall:hover:not(:disabled) {
+            background: var(--btn-danger-hover);
+        }
+
+        .footer-link {
+            margin-top: auto;
+            padding-top: 4px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 18px;
+            font-size: 12px;
+        }
+
+        .footer-btn {
+            background: none;
+            border: none;
+            padding: 4px 6px;
+            color: var(--text-muted);
+            font-size: 12px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            border-radius: 4px;
+            transition: color 0.15s ease, background-color 0.15s ease;
+        }
+
+        .footer-btn:hover {
+            color: var(--accent-blue);
+            background: rgba(102, 192, 244, 0.08);
+        }
+
+        .footer-btn svg {
+            width: 13px;
+            height: 13px;
+        }
+
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(9, 14, 20, 0.78);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 999;
+            backdrop-filter: blur(3px);
+            padding: 16px;
+        }
+
         .modal-overlay.hidden { display: none; }
-        .modal-box { background: #1b2838; border: 1px solid #66c0f4; border-radius: 8px; width: 420px; max-height: 80vh; overflow-y: auto; padding: 20px; text-align: center; }
-        .modal-title { color: #66c0f4; font-size: 15px; font-weight: bold; margin-bottom: 10px; }
-        .modal-body { font-size: 12px; color: #c6d4df; margin-bottom: 18px; line-height: 1.7; text-align: left; font-family: Menlo, Monaco, Consolas, monospace; word-break: break-word; }
-        .btn-modal-close { background: #66c0f4; color: #1b2838; width: 100%; padding: 8px 0; font-weight: bold; border: none; border-radius: 4px; cursor: pointer; }
+
+        .modal-box {
+            background: var(--bg-app);
+            border: 1px solid var(--border-focus);
+            border-radius: var(--radius-md);
+            width: 100%;
+            max-width: 420px;
+            max-height: 82vh;
+            overflow-y: auto;
+            padding: 18px 20px;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+        }
+
+        .modal-title {
+            color: var(--accent-blue);
+            font-size: 15px;
+            font-weight: 700;
+            margin: 0 0 10px;
+            text-align: center;
+        }
+
+        .modal-body {
+            font-size: 12px;
+            color: var(--text-secondary);
+            margin-bottom: 16px;
+            line-height: 1.65;
+            text-align: left;
+            font-family: Menlo, Monaco, Consolas, monospace;
+            word-break: break-word;
+        }
+
+        .modal-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .btn-modal-update {
+            background: var(--accent-lime);
+            color: #0f1720;
+            flex: 1;
+            font-weight: 700;
+        }
+
+        .btn-modal-update:hover:not(:disabled) {
+            background: var(--accent-lime-hover);
+        }
+
+        .btn-modal-close {
+            background: var(--accent-blue);
+            color: #0f1720;
+            flex: 1;
+            font-weight: 700;
+        }
+
+        .btn-modal-close:hover {
+            background: var(--accent-blue-hover);
+        }
+
+        .hidden { display: none !important; }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                transition-duration: 0.01ms !important;
+            }
+        }
     </style>
 </head>
 <body>
-    <div class="card">
-        <div class="lang-switch">
-            <button class="lang-flag-btn" id="btn-lang-toggle" onclick="toggleLanguage()"></button>
-        </div>
-        <h2 id="lbl_title">Custom Proxy v1.4.1</h2>
-        <div class="status-badge" id="lbl_status">● Dịch vụ Proxy đang hoạt động</div>
-        <div class="domain-box">
-            <label id="lbl_domains_title">Danh sách Domain (Mỗi dòng 1 domain):</label>
-            <textarea id="txt_domains" class="domain-textarea"></textarea>
-            <button class="btn-save-domain" onclick="saveCustomDomains()" id="btn_save_domain">Lưu & Áp Dụng Domain</button>
-        </div>
-        
-        <div class="row">
-            <label><input type="checkbox" id="enableSteam" onchange="toggleSteam(this)"> <span id="lbl_steam">Bật Steam Proxy</span></label>
-            <label style="margin-left:auto; margin-right:15px;"><input type="checkbox" id="enableLog" onchange="toggleLog(this)"> <span id="lbl_log">Ghi Log</span></label>
-            <button class="btn-action" onclick="openLogFolder()" id="btn_open_log">Mở Log</button>
+    <main class="card">
+        <header class="header">
+            <h1 id="lbl_title">Custom Proxy v1.4.3</h1>
+            <div class="lang-switch">
+                <button type="button" class="lang-flag-btn" id="btn-lang-toggle" onclick="toggleLanguage()" aria-label="Switch language"></button>
+            </div>
+        </header>
+
+        <div class="status-badge" id="lbl_status" role="status" aria-live="polite">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="lbl_status_text">Dịch vụ Proxy đang hoạt động</span>
         </div>
 
-        <div class="service-group">
-            <button class="btn-action btn-install" onclick="manageService('install')" id="btn_install">Cài Service</button>
-            <button class="btn-action btn-uninstall" onclick="manageService('uninstall')" id="btn_uninstall">Gỡ Service</button>
-        </div>
+        <section class="domain-box">
+            <label for="txt_domains" id="lbl_domains_title">Danh sách Domain (Mỗi dòng 1 domain):</label>
+            <textarea id="txt_domains" class="domain-textarea" spellcheck="false" placeholder="steamcommunity.com&#10;example.com"></textarea>
+            <button type="button" class="btn btn-primary" onclick="saveCustomDomains(this)" id="btn_save_domain">Lưu &amp; Áp Dụng Domain</button>
+        </section>
 
-        <div class="service-group" style="border-top: none; padding-top: 8px;">
-            <button class="btn-action btn-test" onclick="testStaticIPs()" id="btn_test">🔍 Test IP Tĩnh (TLS)</button>
-            <button class="btn-action btn-test-doh" onclick="testDoH()" id="btn_test_doh">🌐 Test DoH (TLS)</button>
-        </div>
+        <section class="row">
+            <label class="toggle-label" for="enableSteam">
+                <input type="checkbox" id="enableSteam" onchange="toggleSteam(this)">
+                <span id="lbl_steam">Tích hợp Steam Proxy</span>
+            </label>
+            <label class="toggle-label" for="enableLog">
+                <input type="checkbox" id="enableLog" onchange="toggleLog(this)">
+                <span id="lbl_log">Ghi Log</span>
+            </label>
+            <button type="button" class="btn btn-secondary btn-open-log" onclick="openLogFolder()" id="btn_open_log">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                <span id="lbl_open_log">Mở Log</span>
+            </button>
+        </section>
 
-        <div class="footer-link">
-            <a href="#" onclick="openHomePage()" id="lbl_homepage">Trang chủ (GitHub)</a>
-            <a href="#" onclick="checkUpdate(false)" id="lbl_check_update">🔄 Kiểm tra cập nhật</a>
-        </div>
-    </div>
-    <div id="custom-modal" class="modal-overlay hidden">
+        <section class="action-grid" aria-label="Service and Diagnostics">
+            <button type="button" class="btn btn-install" onclick="manageService('install', this)" id="btn_install">Cài Service</button>
+            <button type="button" class="btn btn-uninstall" onclick="manageService('uninstall', this)" id="btn_uninstall">Gỡ Service</button>
+            <button type="button" class="btn btn-secondary" onclick="testStaticIPs(this)" id="btn_test">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <span id="lbl_test">Test IP Tĩnh (TLS)</span>
+            </button>
+            <button type="button" class="btn btn-secondary" onclick="testDoH(this)" id="btn_test_doh">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+                <span id="lbl_test_doh">Test DoH (TLS)</span>
+            </button>
+        </section>
+
+        <footer class="footer-link">
+            <button type="button" class="footer-btn" onclick="openHomePage()" id="btn_homepage">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                <span id="lbl_homepage">Trang chủ (GitHub)</span>
+            </button>
+            <button type="button" class="footer-btn" onclick="checkUpdate(false)" id="btn_check_update">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                <span id="lbl_check_update">Kiểm tra cập nhật</span>
+            </button>
+        </footer>
+    </main>
+
+    <div id="custom-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="lbl_modal_title" onclick="if (event.target === this) closeModal()">
         <div class="modal-box">
-            <div class="modal-title" id="lbl_modal_title">Thông Báo</div>
+            <h2 class="modal-title" id="lbl_modal_title">Thông Báo</h2>
             <div class="modal-body" id="lbl_modal_msg">...</div>
             <div class="modal-actions">
-                <button class="btn-modal-update hidden" id="btn_modal_update" onclick="installUpdate()">Cập nhật ngay</button>
-                <button class="btn-modal-close" id="btn_modal_close" onclick="closeModal()">OK</button>
+                <button type="button" class="btn btn-modal-update hidden" id="btn_modal_update" onclick="installUpdate()">Cập nhật ngay</button>
+                <button type="button" class="btn btn-modal-close" id="btn_modal_close" onclick="closeModal()">OK</button>
             </div>
         </div>
     </div>
+
     <script>
         const flags = {
-            vi: `<svg viewBox="0 0 900 600"><rect width="900" height="600" fill="#da251d"/><polygon points="450,150 488,268 612,268 512,341 550,459 450,386 350,459 388,341 288,268 412,268" fill="#ffff00"/></svg>`,
-            en: `<svg viewBox="0 0 741 390"><rect width="741" height="390" fill="#b22234"/><path d="M0,30H741M0,90H741M0,150H741M0,210H741M0,270H741M0,330H741" stroke="#fff" stroke-width="30"/><rect width="296.4" height="210" fill="#3c3b6e"/></svg>`
+            vi: `<svg viewBox="0 0 900 600" aria-hidden="true"><rect width="900" height="600" fill="#da251d"/><polygon points="450,150 488,268 612,268 512,341 550,459 450,386 350,459 388,341 288,268 412,268" fill="#ffff00"/></svg>`,
+            en: `<svg viewBox="0 0 741 390" aria-hidden="true"><rect width="741" height="390" fill="#b22234"/><path d="M0,30H741M0,90H741M0,150H741M0,210H741M0,270H741M0,330H741" stroke="#fff" stroke-width="30"/><rect width="296.4" height="210" fill="#3c3b6e"/></svg>`
         };
-        let currentVersion = "1.4.2";
+        let currentVersion = "1.4.3";
         const i18n = {
-            vi: { title: "Custom Proxy", status: "● Dịch vụ Proxy đang hoạt động", domains_title: "Danh sách Domain (Mỗi dòng 1 domain):", save_domain: "Lưu & Áp Dụng Domain", log: "Ghi Log", steam: "Tích hợp Steam Proxy", open_log: "Mở Log", install: "Cài Service", uninstall: "Gỡ Service", test: "🔍 Test IP Tĩnh (TLS)", test_doh: "🌐 Test DoH (TLS)", modal_title: "Thông Báo", homepage: "Trang chủ (GitHub)", check_update: "🔄 Kiểm tra cập nhật", update_now: "Cập nhật ngay", later: "Để sau" },
-            en: { title: "Custom Proxy", status: "● Proxy Service is Running", domains_title: "Domain List (One per line):", save_domain: "Save & Apply Domains", log: "Logging", steam: "Enable Steam Proxy", open_log: "Open Log", install: "Install Service", uninstall: "Uninstall Service", test: "🔍 Test Static IPs (TLS)", test_doh: "🌐 Test DoH (TLS)", modal_title: "Notification", homepage: "Homepage (GitHub)", check_update: "🔄 Check Updates", update_now: "Update Now", later: "Later" }
+            vi: {
+                title: "Custom Proxy",
+                status: "Dịch vụ Proxy đang hoạt động",
+                domains_title: "Danh sách Domain (Mỗi dòng 1 domain):",
+                save_domain: "Lưu & Áp Dụng Domain",
+                log: "Ghi Log",
+                steam: "Tích hợp Steam Proxy",
+                open_log: "Mở Log",
+                install: "Cài Service",
+                uninstall: "Gỡ Service",
+                test: "Test IP Tĩnh (TLS)",
+                test_doh: "Test DoH (TLS)",
+                modal_title: "Thông Báo",
+                homepage: "Trang chủ (GitHub)",
+                check_update: "Kiểm tra cập nhật",
+                update_now: "Cập nhật ngay",
+                later: "Để sau",
+                switch_lang: "Switch to English",
+                testing_static: "Đang kiểm tra IP tĩnh... vui lòng đợi (5–10s)",
+                testing_doh: "Đang truy vấn DoH & kiểm tra TLS... vui lòng đợi (10–15s)"
+            },
+            en: {
+                title: "Custom Proxy",
+                status: "Proxy Service is Running",
+                domains_title: "Domain List (One per line):",
+                save_domain: "Save & Apply Domains",
+                log: "Logging",
+                steam: "Enable Steam Proxy",
+                open_log: "Open Log",
+                install: "Install Service",
+                uninstall: "Uninstall Service",
+                test: "Test Static IPs (TLS)",
+                test_doh: "Test DoH (TLS)",
+                modal_title: "Notification",
+                homepage: "Homepage (GitHub)",
+                check_update: "Check Updates",
+                update_now: "Update Now",
+                later: "Later",
+                switch_lang: "Chuyển sang Tiếng Việt",
+                testing_static: "Testing static IPs... please wait (5–10s)",
+                testing_doh: "Querying DoH & testing TLS... please wait (10–15s)"
+            }
         };
 
-        function toggleLanguage() {
-            let lang = localStorage.getItem("appLang") || "vi";
-            setLanguage(lang === "vi" ? "en" : "vi");
+        function getLang() {
+            return localStorage.getItem("appLang") || "vi";
         }
+
+        function toggleLanguage() {
+            setLanguage(getLang() === "vi" ? "en" : "vi");
+        }
+
         function setLanguage(lang) {
             localStorage.setItem("appLang", lang);
+            document.documentElement.lang = lang;
             document.getElementById("lbl_title").innerText = `${i18n[lang].title} v${currentVersion}`;
-            document.getElementById("lbl_status").innerText = i18n[lang].status;
+            document.getElementById("lbl_status_text").innerText = i18n[lang].status;
             document.getElementById("lbl_domains_title").innerText = i18n[lang].domains_title;
             document.getElementById("btn_save_domain").innerText = i18n[lang].save_domain;
             document.getElementById("lbl_log").innerText = i18n[lang].log;
             document.getElementById("lbl_steam").innerText = i18n[lang].steam;
-            document.getElementById("btn_open_log").innerText = i18n[lang].open_log;
+            document.getElementById("lbl_open_log").innerText = i18n[lang].open_log;
             document.getElementById("btn_install").innerText = i18n[lang].install;
             document.getElementById("btn_uninstall").innerText = i18n[lang].uninstall;
-            document.getElementById("btn_test").innerText = i18n[lang].test;
-            document.getElementById("btn_test_doh").innerText = i18n[lang].test_doh;
+            document.getElementById("lbl_test").innerText = i18n[lang].test;
+            document.getElementById("lbl_test_doh").innerText = i18n[lang].test_doh;
             document.getElementById("lbl_modal_title").innerText = i18n[lang].modal_title;
             document.getElementById("lbl_homepage").innerText = i18n[lang].homepage;
             document.getElementById("lbl_check_update").innerText = i18n[lang].check_update;
             document.getElementById("btn_modal_update").innerText = i18n[lang].update_now;
-            document.getElementById("btn-lang-toggle").innerHTML = lang === "vi" ? flags.en : flags.vi;
+            const langBtn = document.getElementById("btn-lang-toggle");
+            langBtn.innerHTML = lang === "vi" ? flags.en : flags.vi;
+            langBtn.setAttribute("aria-label", i18n[lang].switch_lang);
+            langBtn.setAttribute("title", i18n[lang].switch_lang);
         }
 
         const txtDomains = document.getElementById('txt_domains');
-        txtDomains.addEventListener('paste', () => {
-            setTimeout(() => { txtDomains.value = cleanDomains(txtDomains.value); }, 20);
+        const isMacOS = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+        let lastPasteAt = 0;
+
+        async function readClipboardFallback(eventClipboard) {
+            if (eventClipboard) {
+                const text = eventClipboard.getData('text/plain');
+                if (text) return text;
+            }
+            if (window.go && window.go.main && window.go.main.App && window.go.main.App.GetClipboardText) {
+                return await window.go.main.App.GetClipboardText();
+            }
+            return '';
+        }
+
+        function insertPastedText(rawText) {
+            if (!rawText || !rawText.trim()) return;
+            const start = txtDomains.selectionStart ?? txtDomains.value.length;
+            const end = txtDomains.selectionEnd ?? txtDomains.value.length;
+            let before = txtDomains.value.slice(0, start);
+            let after = txtDomains.value.slice(end);
+            const cleanedChunk = cleanDomains(rawText);
+            if (!cleanedChunk) return;
+
+            if (before.length > 0 && !before.endsWith('\n')) {
+                before += '\n';
+            }
+            if (after.length > 0 && !after.startsWith('\n')) {
+                after = '\n' + after;
+            }
+
+            const combined = before + cleanedChunk + after;
+            const finalCleaned = cleanDomains(combined);
+            txtDomains.value = finalCleaned;
+
+            const cursorPos = Math.min((before + cleanedChunk).length, finalCleaned.length);
+            txtDomains.focus();
+            txtDomains.setSelectionRange(cursorPos, cursorPos);
+        }
+
+        txtDomains.addEventListener('paste', async (e) => {
+            e.preventDefault();
+            lastPasteAt = Date.now();
+            const text = await readClipboardFallback(e.clipboardData);
+            insertPastedText(text);
         });
+
+        txtDomains.addEventListener('keydown', async (e) => {
+            if (!isMacOS || !e.metaKey || e.ctrlKey || e.altKey) return;
+            const key = e.key.toLowerCase();
+            if (key === 'v') {
+                e.preventDefault();
+                if (Date.now() - lastPasteAt < 150) return;
+                lastPasteAt = Date.now();
+                const text = await readClipboardFallback(null);
+                insertPastedText(text);
+            } else if (key === 'c') {
+                const start = txtDomains.selectionStart ?? 0;
+                const end = txtDomains.selectionEnd ?? 0;
+                if (end > start && window.go?.main?.App?.SetClipboardText) {
+                    e.preventDefault();
+                    await window.go.main.App.SetClipboardText(txtDomains.value.slice(start, end));
+                }
+            } else if (key === 'x') {
+                const start = txtDomains.selectionStart ?? 0;
+                const end = txtDomains.selectionEnd ?? 0;
+                if (end > start && window.go?.main?.App?.SetClipboardText) {
+                    e.preventDefault();
+                    await window.go.main.App.SetClipboardText(txtDomains.value.slice(start, end));
+                    txtDomains.value = txtDomains.value.slice(0, start) + txtDomains.value.slice(end);
+                    txtDomains.setSelectionRange(start, start);
+                }
+            } else if (key === 'a') {
+                e.preventDefault();
+                txtDomains.select();
+            }
+        });
+
         txtDomains.addEventListener('blur', () => {
             txtDomains.value = cleanDomains(txtDomains.value);
         });
@@ -160,7 +656,7 @@
         }
 
         window.onload = async () => {
-            let lang = localStorage.getItem("appLang") || "vi";
+            let lang = getLang();
             setLanguage(lang);
             try {
                 if (window.go.main.App.GetAppVersion) {
@@ -176,12 +672,28 @@
             } catch (e) {}
         };
 
-        async function saveCustomDomains() {
-            let raw = txtDomains.value;
-            let cleaned = cleanDomains(raw);
-            txtDomains.value = cleaned;
-            let res = await window.go.main.App.SaveDomains(cleaned);
-            showModal(res);
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !document.getElementById('custom-modal').classList.contains('hidden')) {
+                closeModal();
+            }
+        });
+
+        async function withLoading(btn, fn) {
+            if (btn) btn.disabled = true;
+            try {
+                return await fn();
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        async function saveCustomDomains(btn) {
+            await withLoading(btn, async () => {
+                let cleaned = cleanDomains(txtDomains.value);
+                txtDomains.value = cleaned;
+                let res = await window.go.main.App.SaveDomains(cleaned);
+                showModal(escapeHTML(res));
+            });
         }
 
         function escapeHTML(str) {
@@ -191,7 +703,7 @@
         }
 
         function showModal(msg, showUpdateBtn = false) {
-            let lang = localStorage.getItem("appLang") || "vi";
+            let lang = getLang();
             const updateBtn = document.getElementById("btn_modal_update");
             const closeBtn = document.getElementById("btn_modal_close");
             updateBtn.disabled = false;
@@ -205,11 +717,15 @@
             }
             document.getElementById("lbl_modal_msg").innerHTML = showUpdateBtn ? msg : msg.replace(" / ", "<br>");
             document.getElementById("custom-modal").classList.remove("hidden");
+            closeBtn.focus();
         }
-        function closeModal() { document.getElementById("custom-modal").classList.add("hidden"); }
+
+        function closeModal() {
+            document.getElementById("custom-modal").classList.add("hidden");
+        }
 
         async function checkUpdate(silent) {
-            let lang = localStorage.getItem("appLang") || "vi";
+            let lang = getLang();
             if (!silent) {
                 showModal(lang === "vi" ? "Đang kiểm tra bản cập nhật..." : "Checking for updates...");
             }
@@ -237,35 +753,50 @@
         }
 
         async function installUpdate() {
-            let lang = localStorage.getItem("appLang") || "vi";
+            let lang = getLang();
             const updateBtn = document.getElementById("btn_modal_update");
             updateBtn.disabled = true;
             updateBtn.innerText = lang === "vi" ? "Đang tải..." : "Downloading...";
             let res = await window.go.main.App.ApplyUpdate();
             showModal(escapeHTML(res));
         }
+
         async function toggleLog(cb) {
             let res = await window.go.main.App.ToggleLogging(cb.checked);
-            showModal(res);
+            showModal(escapeHTML(res));
         }
+
         async function toggleSteam(cb) {
             let res = await window.go.main.App.ToggleSteamProxy(cb.checked);
-            showModal(res);
+            showModal(escapeHTML(res));
         }
-        function manageService(action) { window.go.main.App.ManageService(action).then(res => showModal(res)); }
+
+        async function manageService(action, btn) {
+            await withLoading(btn, async () => {
+                let res = await window.go.main.App.ManageService(action);
+                showModal(escapeHTML(res));
+            });
+        }
+
         function openLogFolder() { window.go.main.App.OpenLogFolder(); }
         function openHomePage() { window.go.main.App.OpenHomePage(); }
 
-        async function testStaticIPs() {
-            showModal("Đang test... vui lòng đợi (5-10s)");
-            let res = await window.go.main.App.TestDomainStaticIPs("steamcommunity.com");
-            showModal("<b>IP tĩnh steamcommunity.com:</b><br><br>" + res);
+        async function testStaticIPs(btn) {
+            let lang = getLang();
+            showModal(i18n[lang].testing_static);
+            await withLoading(btn, async () => {
+                let res = await window.go.main.App.TestDomainStaticIPs("steamcommunity.com");
+                showModal("<b>IP tĩnh steamcommunity.com:</b><br><br>" + res);
+            });
         }
 
-        async function testDoH() {
-            showModal("Đang query DoH + test TLS... vui lòng đợi (10-15s)");
-            let res = await window.go.main.App.TestDoHForDomain("steamcommunity.com");
-            showModal("<b>IP từ DoH steamcommunity.com:</b><br><br>" + res);
+        async function testDoH(btn) {
+            let lang = getLang();
+            showModal(i18n[lang].testing_doh);
+            await withLoading(btn, async () => {
+                let res = await window.go.main.App.TestDoHForDomain("steamcommunity.com");
+                showModal("<b>IP từ DoH steamcommunity.com:</b><br><br>" + res);
+            });
         }
     </script>
 </body>

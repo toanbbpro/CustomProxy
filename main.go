@@ -22,7 +22,7 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
-var appVersion = "1.4.2"
+var appVersion = "1.4.3"
 
 var (
 	httpListener   net.Listener

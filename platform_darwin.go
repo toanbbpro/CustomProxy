@@ -267,6 +267,72 @@ func IsServiceRunning() bool {
 	return strings.Contains(string(out), "state = running")
 }
 
+func getConsoleSessionUser() (string, string) {
+	uidOut, err := exec.Command("stat", "-f", "%u", "/dev/console").Output()
+	if err != nil {
+		return "", ""
+	}
+	userOut, err := exec.Command("stat", "-f", "%Su", "/dev/console").Output()
+	if err != nil {
+		return "", ""
+	}
+	uid := strings.TrimSpace(string(uidOut))
+	user := strings.TrimSpace(string(userOut))
+	if uid == "" || uid == "0" || user == "" || user == "root" || user == "loginwindow" {
+		return "", ""
+	}
+	return uid, user
+}
+
+func platformGetClipboardText(ctx context.Context) string {
+	if os.Geteuid() != 0 && ctx != nil {
+		if text, err := wailsRuntime.ClipboardGetText(ctx); err == nil && text != "" {
+			return text
+		}
+	}
+
+	if os.Geteuid() == 0 {
+		if uid, user := getConsoleSessionUser(); uid != "" {
+			cmd := exec.Command("sudo", "-n", "-u", user, "launchctl", "asuser", uid, "/usr/bin/pbpaste")
+			cmd.Env = append(os.Environ(), "LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8")
+			if out, err := cmd.Output(); err == nil {
+				return string(out)
+			}
+		}
+	}
+
+	cmd := exec.Command("/usr/bin/pbpaste")
+	cmd.Env = append(os.Environ(), "LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8")
+	if out, err := cmd.Output(); err == nil {
+		return string(out)
+	}
+	return ""
+}
+
+func platformSetClipboardText(ctx context.Context, text string) {
+	if os.Geteuid() != 0 && ctx != nil {
+		if err := wailsRuntime.ClipboardSetText(ctx, text); err == nil {
+			return
+		}
+	}
+
+	if os.Geteuid() == 0 {
+		if uid, user := getConsoleSessionUser(); uid != "" {
+			cmd := exec.Command("sudo", "-n", "-u", user, "launchctl", "asuser", uid, "/usr/bin/pbcopy")
+			cmd.Env = append(os.Environ(), "LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8")
+			cmd.Stdin = strings.NewReader(text)
+			if err := cmd.Run(); err == nil {
+				return
+			}
+		}
+	}
+
+	cmd := exec.Command("/usr/bin/pbcopy")
+	cmd.Env = append(os.Environ(), "LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8")
+	cmd.Stdin = strings.NewReader(text)
+	_ = cmd.Run()
+}
+
 func platformUpdate(ctx context.Context, downloadURL, assetName string) string {
 	if !checkAdmin() {
 		return "Cần quyền Administrator (root) để tự động cập nhật / Root privileges required to auto-update"

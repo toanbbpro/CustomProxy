@@ -213,6 +213,24 @@ func IsServiceRunning() bool {
 	return strings.Contains(string(out), "RUNNING")
 }
 
+func platformGetClipboardText(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	text, err := wailsRuntime.ClipboardGetText(ctx)
+	if err != nil {
+		return ""
+	}
+	return text
+}
+
+func platformSetClipboardText(ctx context.Context, text string) {
+	if ctx == nil {
+		return
+	}
+	_ = wailsRuntime.ClipboardSetText(ctx, text)
+}
+
 func extractExeFromZip(zipPath, destExe string) error {
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {

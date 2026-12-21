@@ -18,6 +18,10 @@ export function CheckForUpdate():Promise<UpdateInfo>;
 
 export function GetAppVersion():Promise<string>;
 
+export function GetClipboardText():Promise<string>;
+
+export function SetClipboardText(arg1:string):Promise<void>;
+
 export function GetConfig():Promise<Record<string, boolean>>;
 
 export function LoadDomains():Promise<string>;

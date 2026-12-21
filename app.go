@@ -111,6 +111,14 @@ func (a *App) ManageService(action string) string {
 	return platformManageService(action)
 }
 
+func (a *App) GetClipboardText() string {
+	return platformGetClipboardText(a.ctx)
+}
+
+func (a *App) SetClipboardText(text string) {
+	platformSetClipboardText(a.ctx, text)
+}
+
 // ================= TEST IP BẰNG TLS HANDSHAKE THẬT =================
 // Trả về thông tin cert để chẩn đoán chính xác IP có phục vụ domain không.
 func testTLSCert(ip, domain string) string {
