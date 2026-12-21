@@ -3,16 +3,21 @@
 package main
 
 import (
+	"archive/zip"
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"golang.org/x/sys/windows/svc"
 )
 
@@ -206,4 +211,119 @@ func IsServiceRunning() bool {
 		return false
 	}
 	return strings.Contains(string(out), "RUNNING")
+}
+
+func extractExeFromZip(zipPath, destExe string) error {
+	r, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+
+	for _, f := range r.File {
+		if strings.EqualFold(filepath.Base(f.Name), "CustomProxy.exe") {
+			rc, err := f.Open()
+			if err != nil {
+				return err
+			}
+			defer rc.Close()
+
+			out, err := os.OpenFile(destExe, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
+			if err != nil {
+				return err
+			}
+			_, copyErr := io.Copy(out, rc)
+			closeErr := out.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+			return closeErr
+		}
+	}
+	return fmt.Errorf("không tìm thấy CustomProxy.exe trong %s", filepath.Base(zipPath))
+}
+
+func psQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
+func platformUpdate(ctx context.Context, downloadURL, assetName string) string {
+	exePath, err := os.Executable()
+	if err != nil {
+		return "Không lấy được đường dẫn file thực thi: " + err.Error()
+	}
+
+	tmpDir, err := os.MkdirTemp("", "customproxy-update-*")
+	if err != nil {
+		return "Không tạo được thư mục tạm: " + err.Error()
+	}
+
+	zipPath := filepath.Join(tmpDir, assetName)
+	f, err := os.Create(zipPath)
+	if err != nil {
+		return "Không tạo được file tải về: " + err.Error()
+	}
+	dlErr := downloadToWriter(downloadURL, f)
+	_ = f.Close()
+	if dlErr != nil {
+		return "Lỗi tải bản cập nhật: " + dlErr.Error()
+	}
+
+	newExePath := filepath.Join(tmpDir, "CustomProxy.exe")
+	if err := extractExeFromZip(zipPath, newExePath); err != nil {
+		return "Lỗi giải nén bản cập nhật: " + err.Error()
+	}
+
+	scriptPath := filepath.Join(tmpDir, "apply_update.ps1")
+	script := fmt.Sprintf(`$pidToWait = %d
+Wait-Process -Id $pidToWait -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 500
+
+$wasService = $false
+$svc = Get-Service -Name "CustomProxyService" -ErrorAction SilentlyContinue
+if ($svc -and $svc.Status -eq "Running") {
+    $wasService = $true
+    Stop-Service -Name "CustomProxyService" -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 1
+}
+
+$src = %s
+$dst = %s
+for ($i = 0; $i -lt 10; $i++) {
+    try {
+        Copy-Item -Path $src -Destination $dst -Force -ErrorAction Stop
+        break
+    } catch {
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+if ($wasService) {
+    Start-Service -Name "CustomProxyService" -ErrorAction SilentlyContinue
+}
+Start-Process -FilePath $dst
+Start-Sleep -Seconds 2
+Remove-Item -Path %s -Recurse -Force -ErrorAction SilentlyContinue
+`, os.Getpid(), psQuote(newExePath), psQuote(exePath), psQuote(tmpDir))
+
+	if err := os.WriteFile(scriptPath, []byte(script), 0644); err != nil {
+		return "Lỗi tạo script cập nhật: " + err.Error()
+	}
+
+	cmd := exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", scriptPath)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if err := cmd.Start(); err != nil {
+		return "Lỗi khởi chạy bộ cập nhật: " + err.Error()
+	}
+
+	go func() {
+		time.Sleep(350 * time.Millisecond)
+		if ctx != nil {
+			wailsRuntime.Quit(ctx)
+		} else {
+			os.Exit(0)
+		}
+	}()
+
+	return "Đang cài bản cập nhật và khởi động lại... / Installing update & restarting..."
 }

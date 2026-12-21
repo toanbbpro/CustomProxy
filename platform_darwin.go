@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,8 +11,11 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
+	"github.com/wailsapp/wails/v2/pkg/menu"
 	"github.com/wailsapp/wails/v2/pkg/options"
+	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 const (
@@ -106,7 +110,12 @@ end run`
 	os.Exit(0)
 }
 
-func platformAppOptions(opts *options.App) {}
+func platformAppOptions(opts *options.App) {
+	appMenu := menu.NewMenu()
+	appMenu.Append(menu.AppMenu())
+	appMenu.Append(menu.EditMenu())
+	opts.Menu = appMenu
+}
 
 func platformOpenPath(path string) {
 	_ = exec.Command("open", path).Start()
@@ -256,4 +265,120 @@ func IsServiceRunning() bool {
 		return false
 	}
 	return strings.Contains(string(out), "state = running")
+}
+
+func platformUpdate(ctx context.Context, downloadURL, assetName string) string {
+	if !checkAdmin() {
+		return "Cần quyền Administrator (root) để tự động cập nhật / Root privileges required to auto-update"
+	}
+
+	exePath, err := os.Executable()
+	if err != nil {
+		return "Không lấy được đường dẫn file thực thi: " + err.Error()
+	}
+	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
+		exePath = resolved
+	}
+
+	appBundlePath := filepath.Clean(filepath.Join(filepath.Dir(exePath), "..", ".."))
+	if !strings.HasSuffix(appBundlePath, ".app") {
+		platformOpenURL("https://github.com/toanbbpro/CustomProxy/releases/latest")
+		return "Chỉ hỗ trợ tự cập nhật khi chạy từ .app bundle. Đã mở trang Releases!"
+	}
+
+	tmpDir, err := os.MkdirTemp("", "customproxy-update-*")
+	if err != nil {
+		return "Không tạo được thư mục tạm: " + err.Error()
+	}
+
+	dmgPath := filepath.Join(tmpDir, assetName)
+	f, err := os.Create(dmgPath)
+	if err != nil {
+		return "Không tạo được file tải về: " + err.Error()
+	}
+	dlErr := downloadToWriter(downloadURL, f)
+	_ = f.Close()
+	if dlErr != nil {
+		return "Lỗi tải bản cập nhật: " + dlErr.Error()
+	}
+
+	mountDir := filepath.Join(tmpDir, "mnt")
+	_ = os.MkdirAll(mountDir, 0755)
+
+	scriptPath := filepath.Join(tmpDir, "apply_update.sh")
+	script := `#!/bin/sh
+PID="$1"
+DMG="$2"
+APP_DEST="$3"
+MOUNT_DIR="$4"
+TMP_DIR="$5"
+SERVICE_LABEL="$6"
+SERVICE_PLIST="$7"
+EXE_NAME="$8"
+
+while kill -0 "$PID" 2>/dev/null; do
+  sleep 0.3
+done
+
+WAS_SERVICE=0
+if launchctl print "system/$SERVICE_LABEL" >/dev/null 2>&1; then
+  WAS_SERVICE=1
+  launchctl bootout "system/$SERVICE_LABEL" >/dev/null 2>&1 || true
+  launchctl unload -w "$SERVICE_PLIST" >/dev/null 2>&1 || true
+fi
+
+if hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT_DIR" >/dev/null 2>&1; then
+  SRC_APP=$(find "$MOUNT_DIR" -maxdepth 1 -name "*.app" | head -n 1)
+  if [ -n "$SRC_APP" ]; then
+    rm -rf "$APP_DEST"
+    ditto "$SRC_APP" "$APP_DEST"
+    xattr -cr "$APP_DEST" >/dev/null 2>&1 || true
+  fi
+  hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true
+fi
+
+if [ "$WAS_SERVICE" -eq 1 ] && [ -f "$SERVICE_PLIST" ]; then
+  launchctl bootstrap system "$SERVICE_PLIST" >/dev/null 2>&1 || \
+    launchctl load -w "$SERVICE_PLIST" >/dev/null 2>&1 || true
+fi
+
+APP_BIN="$APP_DEST/Contents/MacOS/$EXE_NAME"
+if [ -x "$APP_BIN" ]; then
+  "$APP_BIN" --elevated >/dev/null 2>&1 &
+else
+  open -n "$APP_DEST" >/dev/null 2>&1 || true
+fi
+
+sleep 2
+rm -rf "$TMP_DIR"
+`
+	if err := os.WriteFile(scriptPath, []byte(script), 0755); err != nil {
+		return "Lỗi tạo script cập nhật: " + err.Error()
+	}
+
+	cmd := exec.Command("/bin/sh", scriptPath,
+		fmt.Sprintf("%d", os.Getpid()),
+		dmgPath,
+		appBundlePath,
+		mountDir,
+		tmpDir,
+		serviceLabel,
+		servicePlistPath,
+		filepath.Base(exePath),
+	)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return "Lỗi khởi chạy bộ cập nhật: " + err.Error()
+	}
+
+	go func() {
+		time.Sleep(350 * time.Millisecond)
+		if ctx != nil {
+			wailsRuntime.Quit(ctx)
+		} else {
+			os.Exit(0)
+		}
+	}()
+
+	return "Đang cài bản cập nhật và khởi động lại... / Installing update & restarting..."
 }

@@ -14,7 +14,7 @@
         .status-badge { background: #4c6b22; color: #a4d007; text-align: center; padding: 8px; border-radius: 4px; font-weight: bold; font-size: 13px; margin-bottom: 14px; }
         .domain-box { margin-bottom: 12px; }
         .domain-box label { display: block; font-size: 12px; color: #66c0f4; margin-bottom: 6px; font-weight: bold; }
-        .domain-textarea { width: 100%; height: 80px; background: #101822; border: 1px solid #3c5a75; border-radius: 4px; color: #a4d007; font-family: Menlo, Monaco, Consolas, monospace; font-size: 12px; padding: 8px; box-sizing: border-box; resize: none; }
+        .domain-textarea { width: 100%; height: 80px; background: #101822; border: 1px solid #3c5a75; border-radius: 4px; color: #a4d007; font-family: Menlo, Monaco, Consolas, monospace; font-size: 12px; padding: 8px; box-sizing: border-box; resize: none; -webkit-user-select: text; user-select: text; }
         .domain-textarea:focus { border-color: #66c0f4; outline: none; }
         .btn-save-domain { width: 100%; background: #a4d007; color: #1b2838; border: none; padding: 8px; font-weight: bold; border-radius: 4px; cursor: pointer; margin-top: 6px; font-size: 12px; }
         .btn-save-domain:hover { background: #bbf008; }
@@ -30,9 +30,13 @@
         .btn-test:hover { background: #7ba32c; }
         .btn-test-doh { background: #8b6914; flex: 1; }
         .btn-test-doh:hover { background: #a37d1a; }
-        .footer-link { text-align: center; margin-top: 12px; font-size: 11px; }
-        .footer-link a { color: #8f98a0; text-decoration: none; }
+        .footer-link { text-align: center; margin-top: 12px; font-size: 11px; display: flex; justify-content: center; gap: 14px; }
+        .footer-link a { color: #8f98a0; text-decoration: none; cursor: pointer; }
         .footer-link a:hover { color: #66c0f4; text-decoration: underline; }
+        .modal-actions { display: flex; gap: 8px; }
+        .btn-modal-update { background: #a4d007; color: #1b2838; flex: 1; padding: 8px 0; font-weight: bold; border: none; border-radius: 4px; cursor: pointer; }
+        .btn-modal-update:hover { background: #bbf008; }
+        .btn-modal-update:disabled { opacity: 0.6; cursor: wait; }
         .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.75); display: flex; align-items: center; justify-content: center; z-index: 999; backdrop-filter: blur(3px); }
         .modal-overlay.hidden { display: none; }
         .modal-box { background: #1b2838; border: 1px solid #66c0f4; border-radius: 8px; width: 420px; max-height: 80vh; overflow-y: auto; padding: 20px; text-align: center; }
@@ -72,13 +76,17 @@
 
         <div class="footer-link">
             <a href="#" onclick="openHomePage()" id="lbl_homepage">Trang chủ (GitHub)</a>
+            <a href="#" onclick="checkUpdate(false)" id="lbl_check_update">🔄 Kiểm tra cập nhật</a>
         </div>
     </div>
     <div id="custom-modal" class="modal-overlay hidden">
         <div class="modal-box">
             <div class="modal-title" id="lbl_modal_title">Thông Báo</div>
             <div class="modal-body" id="lbl_modal_msg">...</div>
-            <button class="btn-modal-close" onclick="closeModal()">OK</button>
+            <div class="modal-actions">
+                <button class="btn-modal-update hidden" id="btn_modal_update" onclick="installUpdate()">Cập nhật ngay</button>
+                <button class="btn-modal-close" id="btn_modal_close" onclick="closeModal()">OK</button>
+            </div>
         </div>
     </div>
     <script>
@@ -86,9 +94,10 @@
             vi: `<svg viewBox="0 0 900 600"><rect width="900" height="600" fill="#da251d"/><polygon points="450,150 488,268 612,268 512,341 550,459 450,386 350,459 388,341 288,268 412,268" fill="#ffff00"/></svg>`,
             en: `<svg viewBox="0 0 741 390"><rect width="741" height="390" fill="#b22234"/><path d="M0,30H741M0,90H741M0,150H741M0,210H741M0,270H741M0,330H741" stroke="#fff" stroke-width="30"/><rect width="296.4" height="210" fill="#3c3b6e"/></svg>`
         };
+        let currentVersion = "1.4.2";
         const i18n = {
-            vi: { title: "Custom Proxy v1.4.1", status: "● Dịch vụ Proxy đang hoạt động", domains_title: "Danh sách Domain (Mỗi dòng 1 domain):", save_domain: "Lưu & Áp Dụng Domain", log: "Ghi Log", steam: "Tích hợp Steam Proxy", open_log: "Mở Log", install: "Cài Service", uninstall: "Gỡ Service", test: "🔍 Test IP Tĩnh (TLS)", test_doh: "🌐 Test DoH (TLS)", modal_title: "Thông Báo", homepage: "Trang chủ (GitHub)" },
-            en: { title: "Custom Proxy v1.4.1", status: "● Proxy Service is Running", domains_title: "Domain List (One per line):", save_domain: "Save & Apply Domains", log: "Logging", steam: "Enable Steam Proxy", open_log: "Open Log", install: "Install Service", uninstall: "Uninstall Service", test: "🔍 Test Static IPs (TLS)", test_doh: "🌐 Test DoH (TLS)", modal_title: "Notification", homepage: "Homepage (GitHub)" }
+            vi: { title: "Custom Proxy", status: "● Dịch vụ Proxy đang hoạt động", domains_title: "Danh sách Domain (Mỗi dòng 1 domain):", save_domain: "Lưu & Áp Dụng Domain", log: "Ghi Log", steam: "Tích hợp Steam Proxy", open_log: "Mở Log", install: "Cài Service", uninstall: "Gỡ Service", test: "🔍 Test IP Tĩnh (TLS)", test_doh: "🌐 Test DoH (TLS)", modal_title: "Thông Báo", homepage: "Trang chủ (GitHub)", check_update: "🔄 Kiểm tra cập nhật", update_now: "Cập nhật ngay", later: "Để sau" },
+            en: { title: "Custom Proxy", status: "● Proxy Service is Running", domains_title: "Domain List (One per line):", save_domain: "Save & Apply Domains", log: "Logging", steam: "Enable Steam Proxy", open_log: "Open Log", install: "Install Service", uninstall: "Uninstall Service", test: "🔍 Test Static IPs (TLS)", test_doh: "🌐 Test DoH (TLS)", modal_title: "Notification", homepage: "Homepage (GitHub)", check_update: "🔄 Check Updates", update_now: "Update Now", later: "Later" }
         };
 
         function toggleLanguage() {
@@ -97,7 +106,7 @@
         }
         function setLanguage(lang) {
             localStorage.setItem("appLang", lang);
-            document.getElementById("lbl_title").innerText = i18n[lang].title;
+            document.getElementById("lbl_title").innerText = `${i18n[lang].title} v${currentVersion}`;
             document.getElementById("lbl_status").innerText = i18n[lang].status;
             document.getElementById("lbl_domains_title").innerText = i18n[lang].domains_title;
             document.getElementById("btn_save_domain").innerText = i18n[lang].save_domain;
@@ -110,12 +119,14 @@
             document.getElementById("btn_test_doh").innerText = i18n[lang].test_doh;
             document.getElementById("lbl_modal_title").innerText = i18n[lang].modal_title;
             document.getElementById("lbl_homepage").innerText = i18n[lang].homepage;
+            document.getElementById("lbl_check_update").innerText = i18n[lang].check_update;
+            document.getElementById("btn_modal_update").innerText = i18n[lang].update_now;
             document.getElementById("btn-lang-toggle").innerHTML = lang === "vi" ? flags.en : flags.vi;
         }
 
         const txtDomains = document.getElementById('txt_domains');
         txtDomains.addEventListener('paste', () => {
-            setTimeout(() => { txtDomains.value = cleanDomains(txtDomains.value); }, 10);
+            setTimeout(() => { txtDomains.value = cleanDomains(txtDomains.value); }, 20);
         });
         txtDomains.addEventListener('blur', () => {
             txtDomains.value = cleanDomains(txtDomains.value);
@@ -152,11 +163,16 @@
             let lang = localStorage.getItem("appLang") || "vi";
             setLanguage(lang);
             try {
+                if (window.go.main.App.GetAppVersion) {
+                    currentVersion = await window.go.main.App.GetAppVersion();
+                    setLanguage(lang);
+                }
                 let domains = await window.go.main.App.LoadDomains();
                 txtDomains.value = domains;
                 let config = await window.go.main.App.GetConfig();
                 document.getElementById('enableSteam').checked = config.steam;
                 document.getElementById('enableLog').checked = config.logging;
+                setTimeout(() => checkUpdate(true), 1200);
             } catch (e) {}
         };
 
@@ -168,11 +184,66 @@
             showModal(res);
         }
 
-        function showModal(msg) {
-            document.getElementById("lbl_modal_msg").innerHTML = msg.replace(" / ", "<br>");
+        function escapeHTML(str) {
+            return String(str).replace(/[&<>"']/g, s => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[s]);
+        }
+
+        function showModal(msg, showUpdateBtn = false) {
+            let lang = localStorage.getItem("appLang") || "vi";
+            const updateBtn = document.getElementById("btn_modal_update");
+            const closeBtn = document.getElementById("btn_modal_close");
+            updateBtn.disabled = false;
+            updateBtn.innerText = i18n[lang].update_now;
+            if (showUpdateBtn) {
+                updateBtn.classList.remove("hidden");
+                closeBtn.innerText = i18n[lang].later;
+            } else {
+                updateBtn.classList.add("hidden");
+                closeBtn.innerText = "OK";
+            }
+            document.getElementById("lbl_modal_msg").innerHTML = showUpdateBtn ? msg : msg.replace(" / ", "<br>");
             document.getElementById("custom-modal").classList.remove("hidden");
         }
         function closeModal() { document.getElementById("custom-modal").classList.add("hidden"); }
+
+        async function checkUpdate(silent) {
+            let lang = localStorage.getItem("appLang") || "vi";
+            if (!silent) {
+                showModal(lang === "vi" ? "Đang kiểm tra bản cập nhật..." : "Checking for updates...");
+            }
+            try {
+                let info = await window.go.main.App.CheckForUpdate();
+                if (info.error) {
+                    if (!silent) showModal((lang === "vi" ? "Lỗi kiểm tra cập nhật: " : "Update check error: ") + escapeHTML(info.error));
+                    return;
+                }
+                if (info.hasUpdate) {
+                    let notes = info.releaseNotes ? `<br><br><b>Release notes:</b><br>${escapeHTML(info.releaseNotes).replace(/\n/g, "<br>")}` : "";
+                    let msg = lang === "vi"
+                        ? `Có phiên bản mới <b>v${escapeHTML(info.latestVersion)}</b> (hiện tại: v${escapeHTML(info.currentVersion)}).${notes}`
+                        : `New version <b>v${escapeHTML(info.latestVersion)}</b> available (current: v${escapeHTML(info.currentVersion)}).${notes}`;
+                    showModal(msg, true);
+                } else if (!silent) {
+                    let msg = lang === "vi"
+                        ? `Bạn đang dùng phiên bản mới nhất (v${escapeHTML(info.currentVersion)}).`
+                        : `You are running the latest version (v${escapeHTML(info.currentVersion)}).`;
+                    showModal(msg);
+                }
+            } catch (e) {
+                if (!silent) showModal("Update check failed: " + escapeHTML(e));
+            }
+        }
+
+        async function installUpdate() {
+            let lang = localStorage.getItem("appLang") || "vi";
+            const updateBtn = document.getElementById("btn_modal_update");
+            updateBtn.disabled = true;
+            updateBtn.innerText = lang === "vi" ? "Đang tải..." : "Downloading...";
+            let res = await window.go.main.App.ApplyUpdate();
+            showModal(escapeHTML(res));
+        }
         async function toggleLog(cb) {
             let res = await window.go.main.App.ToggleLogging(cb.checked);
             showModal(res);

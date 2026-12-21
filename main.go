@@ -22,6 +22,8 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+var appVersion = "1.4.2"
+
 var (
 	httpListener   net.Listener
 	httpsListener  net.Listener
@@ -99,7 +101,7 @@ func main() {
 	app := NewApp()
 
 	opts := &options.App{
-		Title:            "Custom Proxy v1.4.1 - by ToanBB",
+		Title:            fmt.Sprintf("Custom Proxy v%s - by ToanBB", normalizeVersion(appVersion)),
 		Width:            520,
 		Height:           520,
 		DisableResize:    true,
