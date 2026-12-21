@@ -49,7 +49,7 @@ func extractDomain(raw string) string {
 	return strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(raw, "https://"), "http://"))
 }
 
-func (a *App) SaveDomains(domainText string) string {
+func cleanDomainLines(domainText string) []string {
 	lines := strings.Split(domainText, "\n")
 	domainSet := make(map[string]bool)
 	var cleanDomains []string
@@ -60,40 +60,39 @@ func (a *App) SaveDomains(domainText string) string {
 			cleanDomains = append(cleanDomains, d)
 		}
 	}
-	cleanedText := strings.Join(cleanDomains, "\n")
-	err := os.WriteFile(getAppPath("domains.txt"), []byte(cleanedText), 0644)
-	if err != nil {
+	return cleanDomains
+}
+
+func (a *App) SaveDomains(domainText string) string {
+	cleanDomains := cleanDomainLines(domainText)
+	if err := platformApplyDomains(cleanDomains); err != nil {
 		return "Lỗi lưu file: " + err.Error()
 	}
-	updateHosts(cleanDomains, true)
 	return fmt.Sprintf("Đã lưu và áp dụng %d domain thành công! / Saved & applied %d domains!", len(cleanDomains), len(cleanDomains))
 }
 
 func (a *App) GetConfig() map[string]bool {
+	platformSyncConfig()
 	return map[string]bool{"steam": isSteamEnabled, "logging": isLogging}
 }
 
 func (a *App) ToggleLogging(enable bool) string {
-	isLogging = enable
-	saveConfig()
+	if err := platformSetLogging(enable); err != nil {
+		return "Lỗi cấu hình Log: " + err.Error()
+	}
 	if enable {
-		writeLog("Bắt đầu ghi file Log...")
 		return "Đã bật ghi file Log! / Logging enabled!"
 	}
-	closeLogFile()
 	return "Đã tắt ghi file Log! / Logging disabled!"
 }
 
 func (a *App) ToggleSteamProxy(enable bool) string {
-	isSteamEnabled = enable
-	saveConfig()
-	domains := loadDomainsFromFile()
-	updateHosts(domains, true)
+	if err := platformSetSteamProxy(enable); err != nil {
+		return "Lỗi cấu hình Steam Proxy: " + err.Error()
+	}
 	if enable {
-		writeLog("Đã gộp Steam vào Proxy")
 		return "Đã kích hoạt Steam Proxy! / Steam Proxy enabled!"
 	}
-	writeLog("Đã gỡ Steam khỏi Proxy")
 	return "Đã tắt Steam Proxy! / Steam Proxy disabled!"
 }
 

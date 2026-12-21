@@ -22,7 +22,7 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
-var appVersion = "1.4.4"
+var appVersion = "1.4.5"
 
 var (
 	httpListener   net.Listener
@@ -115,6 +115,9 @@ func main() {
 			loadConfig()
 			app.startup(ctx)
 			go func() {
+				if !checkAdmin() && IsServiceRunning() {
+					return
+				}
 				domains := loadDomainsFromFile()
 				updateHosts(domains, true)
 				if !IsServiceRunning() {
@@ -124,7 +127,7 @@ func main() {
 		},
 		OnShutdown: func(ctx context.Context) {
 			closeLogFile()
-			if !IsServiceRunning() {
+			if checkAdmin() && !IsServiceRunning() {
 				stopProxy()
 				domains := loadDomainsFromFile()
 				updateHosts(domains, false)

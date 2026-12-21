@@ -21,15 +21,29 @@ import (
 const (
 	serviceLabel     = "com.toanbb.customproxy"
 	servicePlistPath = "/Library/LaunchDaemons/com.toanbb.customproxy.plist"
+)
+
+var (
 	systemDataDir    = "/Library/Application Support/CustomProxy"
+	hostsFilePath    = "/etc/hosts"
+	customAppDataDir = ""
 )
 
 func getAppDataDir() string {
+	if customAppDataDir != "" {
+		_ = os.MkdirAll(customAppDataDir, 0755)
+		return customAppDataDir
+	}
+	if os.Geteuid() == 0 || IsServiceRunning() {
+		_ = os.MkdirAll(systemDataDir, 0755)
+		return systemDataDir
+	}
+	if _, err := os.Stat(filepath.Join(systemDataDir, "domains.txt")); err == nil {
+		return systemDataDir
+	}
 	dir := systemDataDir
-	if os.Geteuid() != 0 {
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			dir = filepath.Join(home, "Library", "Application Support", "CustomProxy")
-		}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		dir = filepath.Join(home, "Library", "Application Support", "CustomProxy")
 	}
 	_ = os.MkdirAll(dir, 0755)
 	return dir
@@ -73,11 +87,15 @@ func tryRunAsService() bool {
 	domains := loadDomainsFromFile()
 	updateHosts(domains, true)
 	runProxy()
+	if err := startServiceIPC(); err != nil {
+		writeLog("[IPC-ERR] Không thể khởi tạo IPC socket: " + err.Error())
+	}
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	<-sigCh
 
+	stopServiceIPC()
 	stopProxy()
 	closeLogFile()
 	updateHosts(loadDomainsFromFile(), false)
@@ -86,7 +104,7 @@ func tryRunAsService() bool {
 
 // ================= QUYỀN ROOT / ADMIN =================
 func shouldSkipElevate() bool {
-	return hasFlag("--elevated") || hasFlag("--no-elevate") || os.Getenv("CUSTOMPROXY_NO_ELEVATE") == "1"
+	return hasFlag("--elevated") || hasFlag("--no-elevate") || os.Getenv("CUSTOMPROXY_NO_ELEVATE") == "1" || isServiceIPCReady()
 }
 
 func checkAdmin() bool {
@@ -162,20 +180,23 @@ func buildLaunchDaemonPlist(exePath, logPath string) string {
 }
 
 func platformManageService(action string) string {
-	if !checkAdmin() {
-		return "Cần quyền Administrator (root) để quản lý LaunchDaemon / Root privileges required"
-	}
-
-	exePath, err := os.Executable()
-	if err != nil {
-		return "Không lấy được đường dẫn file"
-	}
-	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
-		exePath = resolved
-	}
-
 	switch action {
 	case "install":
+		if isServiceIPCReady() {
+			return "LaunchDaemon đang hoạt động! / Service is already running!"
+		}
+		if !checkAdmin() {
+			return "Cần quyền Administrator (root) để cài LaunchDaemon / Root privileges required"
+		}
+
+		exePath, err := os.Executable()
+		if err != nil {
+			return "Không lấy được đường dẫn file"
+		}
+		if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
+			exePath = resolved
+		}
+
 		logDir := getAppPath("logs")
 		_ = os.MkdirAll(logDir, 0755)
 		serviceLog := filepath.Join(logDir, "service.log")
@@ -201,6 +222,15 @@ func platformManageService(action string) string {
 		}
 		return "Đã cài LaunchDaemon thành công! / Service installed!"
 	case "uninstall":
+		if !checkAdmin() {
+			if isServiceIPCReady() {
+				if err := callServiceIPC("POST", "/uninstall-service", nil, nil); err != nil {
+					return "Lỗi gỡ LaunchDaemon: " + err.Error()
+				}
+				return "Đã gỡ LaunchDaemon thành công! Mở lại app để chạy chế độ thủ công. / Service uninstalled! Reopen app for standalone mode."
+			}
+			return "Cần quyền Administrator (root) để gỡ LaunchDaemon / Root privileges required"
+		}
 		_ = exec.Command("launchctl", "bootout", "system/"+serviceLabel).Run()
 		_ = exec.Command("launchctl", "unload", "-w", servicePlistPath).Run()
 		if err := os.Remove(servicePlistPath); err != nil && !os.IsNotExist(err) {
@@ -214,7 +244,7 @@ func platformManageService(action string) string {
 }
 
 func updateHosts(domains []string, enable bool) {
-	hostsPath := "/etc/hosts"
+	hostsPath := hostsFilePath
 	content, err := os.ReadFile(hostsPath)
 	if err != nil {
 		writeLog("Lỗi đọc file hosts: " + err.Error())
@@ -253,8 +283,10 @@ func updateHosts(domains []string, enable bool) {
 		return
 	}
 
-	_ = exec.Command("dscacheutil", "-flushcache").Run()
-	_ = exec.Command("killall", "-HUP", "mDNSResponder").Run()
+	if hostsPath == "/etc/hosts" {
+		_ = exec.Command("dscacheutil", "-flushcache").Run()
+		_ = exec.Command("killall", "-HUP", "mDNSResponder").Run()
+	}
 
 	writeLog(fmt.Sprintf("Đã cập nhật /etc/hosts (Tổng số domain: %d)", len(domains)))
 }
@@ -355,14 +387,80 @@ func platformSetClipboardText(ctx context.Context, text string) {
 	_ = cmd.Run()
 }
 
-func platformUpdate(ctx context.Context, downloadURL, assetName string) string {
-	if !checkAdmin() {
-		return "Cần quyền Administrator (root) để tự động cập nhật / Root privileges required to auto-update"
+func platformApplyDomains(cleanDomains []string) error {
+	if checkAdmin() {
+		cleanedText := strings.Join(cleanDomains, "\n")
+		if err := os.WriteFile(getAppPath("domains.txt"), []byte(cleanedText), 0644); err != nil {
+			return err
+		}
+		updateHosts(cleanDomains, true)
+		return nil
 	}
+	if isServiceIPCReady() {
+		return callServiceIPC("POST", "/save-domains", map[string][]string{"domains": cleanDomains}, nil)
+	}
+	return fmt.Errorf("cần quyền Administrator hoặc cài Service")
+}
 
+func platformSetLogging(enable bool) error {
+	if checkAdmin() {
+		isLogging = enable
+		saveConfig()
+		if enable {
+			writeLog("Bắt đầu ghi file Log...")
+		} else {
+			closeLogFile()
+		}
+		return nil
+	}
+	if isServiceIPCReady() {
+		if err := callServiceIPC("POST", "/toggle-logging", map[string]bool{"enable": enable}, nil); err != nil {
+			return err
+		}
+		isLogging = enable
+		return nil
+	}
+	return fmt.Errorf("cần quyền Administrator hoặc cài Service")
+}
+
+func platformSetSteamProxy(enable bool) error {
+	if checkAdmin() {
+		isSteamEnabled = enable
+		saveConfig()
+		domains := loadDomainsFromFile()
+		updateHosts(domains, true)
+		if enable {
+			writeLog("Đã gộp Steam vào Proxy")
+		} else {
+			writeLog("Đã gỡ Steam khỏi Proxy")
+		}
+		return nil
+	}
+	if isServiceIPCReady() {
+		if err := callServiceIPC("POST", "/toggle-steam", map[string]bool{"enable": enable}, nil); err != nil {
+			return err
+		}
+		isSteamEnabled = enable
+		return nil
+	}
+	return fmt.Errorf("cần quyền Administrator hoặc cài Service")
+}
+
+func platformSyncConfig() {
+	if checkAdmin() || !isServiceIPCReady() {
+		return
+	}
+	var st serviceStatusResponse
+	if err := callServiceIPC("GET", "/status", nil, &st); err == nil {
+		isSteamEnabled = st.Steam
+		isLogging = st.Logging
+	}
+}
+
+func launchSelfUpdaterFromDMG(waitPID int, downloadURL, assetName string) error {
 	exePath, err := os.Executable()
 	if err != nil {
-		return "Không lấy được đường dẫn file thực thi: " + err.Error()
+		return fmt.Errorf("không lấy được đường dẫn file thực thi: %w", err)
 	}
 	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
 		exePath = resolved
@@ -370,28 +468,29 @@ func platformUpdate(ctx context.Context, downloadURL, assetName string) string {
 
 	appBundlePath := filepath.Clean(filepath.Join(filepath.Dir(exePath), "..", ".."))
 	if !strings.HasSuffix(appBundlePath, ".app") {
-		platformOpenURL("https://github.com/toanbbpro/CustomProxy/releases/latest")
-		return "Chỉ hỗ trợ tự cập nhật khi chạy từ .app bundle. Đã mở trang Releases!"
+		return fmt.Errorf("chỉ hỗ trợ tự cập nhật khi chạy từ .app bundle")
 	}
 
 	tmpDir, err := os.MkdirTemp("", "customproxy-update-*")
 	if err != nil {
-		return "Không tạo được thư mục tạm: " + err.Error()
+		return fmt.Errorf("không tạo được thư mục tạm: %w", err)
 	}
 
 	dmgPath := filepath.Join(tmpDir, assetName)
 	f, err := os.Create(dmgPath)
 	if err != nil {
-		return "Không tạo được file tải về: " + err.Error()
+		return fmt.Errorf("không tạo được file tải về: %w", err)
 	}
 	dlErr := downloadToWriter(downloadURL, f)
 	_ = f.Close()
 	if dlErr != nil {
-		return "Lỗi tải bản cập nhật: " + dlErr.Error()
+		return fmt.Errorf("lỗi tải bản cập nhật: %w", dlErr)
 	}
 
 	mountDir := filepath.Join(tmpDir, "mnt")
 	_ = os.MkdirAll(mountDir, 0755)
+
+	consoleUID, consoleUser := getConsoleSessionUser()
 
 	scriptPath := filepath.Join(tmpDir, "apply_update.sh")
 	script := `#!/bin/sh
@@ -403,10 +502,14 @@ TMP_DIR="$5"
 SERVICE_LABEL="$6"
 SERVICE_PLIST="$7"
 EXE_NAME="$8"
+CONSOLE_UID="$9"
+CONSOLE_USER="${10}"
 
-while kill -0 "$PID" 2>/dev/null; do
-  sleep 0.3
-done
+if [ -n "$PID" ] && [ "$PID" -gt 0 ] 2>/dev/null; then
+  while kill -0 "$PID" 2>/dev/null; do
+    sleep 0.3
+  done
+fi
 
 WAS_SERVICE=0
 if launchctl print "system/$SERVICE_LABEL" >/dev/null 2>&1; then
@@ -428,24 +531,31 @@ fi
 if [ "$WAS_SERVICE" -eq 1 ] && [ -f "$SERVICE_PLIST" ]; then
   launchctl bootstrap system "$SERVICE_PLIST" >/dev/null 2>&1 || \
     launchctl load -w "$SERVICE_PLIST" >/dev/null 2>&1 || true
-fi
-
-APP_BIN="$APP_DEST/Contents/MacOS/$EXE_NAME"
-if [ -x "$APP_BIN" ]; then
-  "$APP_BIN" --elevated >/dev/null 2>&1 &
+  sleep 1
+  if [ -n "$CONSOLE_UID" ] && [ -n "$CONSOLE_USER" ]; then
+    /bin/launchctl asuser "$CONSOLE_UID" /usr/bin/sudo -n -u "$CONSOLE_USER" open -n "$APP_DEST" >/dev/null 2>&1 || \
+      open -n "$APP_DEST" >/dev/null 2>&1 || true
+  else
+    open -n "$APP_DEST" >/dev/null 2>&1 || true
+  fi
 else
-  open -n "$APP_DEST" >/dev/null 2>&1 || true
+  APP_BIN="$APP_DEST/Contents/MacOS/$EXE_NAME"
+  if [ -x "$APP_BIN" ]; then
+    "$APP_BIN" --elevated >/dev/null 2>&1 &
+  else
+    open -n "$APP_DEST" >/dev/null 2>&1 || true
+  fi
 fi
 
 sleep 2
 rm -rf "$TMP_DIR"
 `
 	if err := os.WriteFile(scriptPath, []byte(script), 0755); err != nil {
-		return "Lỗi tạo script cập nhật: " + err.Error()
+		return fmt.Errorf("lỗi tạo script cập nhật: %w", err)
 	}
 
 	cmd := exec.Command("/bin/sh", scriptPath,
-		fmt.Sprintf("%d", os.Getpid()),
+		fmt.Sprintf("%d", waitPID),
 		dmgPath,
 		appBundlePath,
 		mountDir,
@@ -453,10 +563,41 @@ rm -rf "$TMP_DIR"
 		serviceLabel,
 		servicePlistPath,
 		filepath.Base(exePath),
+		consoleUID,
+		consoleUser,
 	)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
-		return "Lỗi khởi chạy bộ cập nhật: " + err.Error()
+		return fmt.Errorf("lỗi khởi chạy bộ cập nhật: %w", err)
+	}
+	return nil
+}
+
+func platformUpdate(ctx context.Context, downloadURL, assetName string) string {
+	if !checkAdmin() {
+		if isServiceIPCReady() {
+			if err := callServiceIPC("POST", "/apply-update", map[string]int{"guiPid": os.Getpid()}, nil); err != nil {
+				return "Lỗi cập nhật qua Service: " + err.Error()
+			}
+			go func() {
+				time.Sleep(350 * time.Millisecond)
+				if ctx != nil {
+					wailsRuntime.Quit(ctx)
+				} else {
+					os.Exit(0)
+				}
+			}()
+			return "Đang cài bản cập nhật và khởi động lại... / Installing update & restarting..."
+		}
+		return "Cần quyền Administrator (root) để tự động cập nhật / Root privileges required to auto-update"
+	}
+
+	if err := launchSelfUpdaterFromDMG(os.Getpid(), downloadURL, assetName); err != nil {
+		if strings.Contains(err.Error(), ".app bundle") {
+			platformOpenURL("https://github.com/toanbbpro/CustomProxy/releases/latest")
+			return "Chỉ hỗ trợ tự cập nhật khi chạy từ .app bundle. Đã mở trang Releases!"
+		}
+		return "Lỗi cập nhật: " + err.Error()
 	}
 
 	go func() {

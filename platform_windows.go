@@ -231,6 +231,41 @@ func platformSetClipboardText(ctx context.Context, text string) {
 	_ = wailsRuntime.ClipboardSetText(ctx, text)
 }
 
+func platformApplyDomains(cleanDomains []string) error {
+	cleanedText := strings.Join(cleanDomains, "\n")
+	if err := os.WriteFile(getAppPath("domains.txt"), []byte(cleanedText), 0644); err != nil {
+		return err
+	}
+	updateHosts(cleanDomains, true)
+	return nil
+}
+
+func platformSetLogging(enable bool) error {
+	isLogging = enable
+	saveConfig()
+	if enable {
+		writeLog("Bắt đầu ghi file Log...")
+	} else {
+		closeLogFile()
+	}
+	return nil
+}
+
+func platformSetSteamProxy(enable bool) error {
+	isSteamEnabled = enable
+	saveConfig()
+	domains := loadDomainsFromFile()
+	updateHosts(domains, true)
+	if enable {
+		writeLog("Đã gộp Steam vào Proxy")
+	} else {
+		writeLog("Đã gỡ Steam khỏi Proxy")
+	}
+	return nil
+}
+
+func platformSyncConfig() {}
+
 func extractExeFromZip(zipPath, destExe string) error {
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
