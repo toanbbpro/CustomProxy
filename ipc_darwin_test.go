@@ -11,10 +11,20 @@ import (
 	"testing"
 )
 
+func shortTempSocket(t *testing.T) string {
+	t.Helper()
+	// macOS sockaddr_un.sun_path max is 104 bytes; t.TempDir() can exceed this.
+	dir, err := os.MkdirTemp("/tmp", "cp-")
+	if err != nil {
+		t.Fatalf("MkdirTemp failed: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return filepath.Join(dir, "s.sock")
+}
+
 func TestServiceIPCAuthAndStatus(t *testing.T) {
-	tmp := t.TempDir()
 	origSock := serviceSocketPath
-	serviceSocketPath = filepath.Join(tmp, "test.sock")
+	serviceSocketPath = shortTempSocket(t)
 	defer func() { serviceSocketPath = origSock }()
 
 	const token = "test-secret-token-123456"
@@ -86,7 +96,7 @@ func TestServiceIPCEndToEndLifecycle(t *testing.T) {
 	if err := os.MkdirAll(customAppDataDir, 0755); err != nil {
 		t.Fatalf("mkdir appdata failed: %v", err)
 	}
-	serviceSocketPath = filepath.Join(tmp, "customproxy.sock")
+	serviceSocketPath = shortTempSocket(t)
 	hostsFilePath = filepath.Join(tmp, "hosts")
 	if err := os.WriteFile(hostsFilePath, []byte("127.0.0.1 localhost\n"), 0644); err != nil {
 		t.Fatalf("seed hosts failed: %v", err)
