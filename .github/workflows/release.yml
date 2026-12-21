@@ -4,13 +4,19 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'App version (e.g. 1.4.1)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
 
 jobs:
-  build:
-    name: Build & Release Windows App
+  build-windows:
+    name: Build Windows (x64 MSI & ZIP)
     runs-on: windows-latest
 
     steps:
@@ -27,18 +33,31 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
 
-      - name: Sync Version from Git Tag
+      - name: Install WiX Toolset
         shell: pwsh
         run: |
-          $ver = "${{ github.ref_name }}".TrimStart('v')
+          dotnet tool install --global wix
+          "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Sync Version
+        id: version
+        shell: pwsh
+        run: |
+          $ver = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart('v') } else { "${{ github.event.inputs.version }}" }
+          if (-not $ver) {
+            $ver = (Get-Content wails.json | ConvertFrom-Json).info.productVersion
+          }
+          $ver4 = if ($ver.Split('.').Count -eq 3) { "$ver.0" } else { $ver }
           if ($ver -match '^\d+\.\d+') {
             $info = Get-Content build/windows/info.json | ConvertFrom-Json
-            $info.fixed.file_version = if ($ver.Split('.').Count -eq 3) { "$ver.0" } else { $ver }
-            $info.fixed.product_version = $info.fixed.file_version
+            $info.fixed.file_version = $ver4
+            $info.fixed.product_version = $ver4
             $info.info.'0409'.ProductVersion = $ver
             $info.info.'0409'.FileVersion = $ver
             $info | ConvertTo-Json -Depth 10 | Set-Content build/windows/info.json
@@ -46,21 +65,147 @@ jobs:
             $wails = Get-Content wails.json | ConvertFrom-Json
             $wails.info.productVersion = $ver
             $wails | ConvertTo-Json -Depth 10 | Set-Content wails.json
-            Write-Host "Sync version to $ver successfully"
           }
+          "ver4=$ver4" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Synced Windows version to $ver (MSI: $ver4)"
 
-      - name: Build Application with Wails
-        run: wails build -platform windows/amd64
-
-      - name: Package Release ZIP
+      - name: Build Frontend & Run Go Tests
         shell: pwsh
         run: |
-          Compress-Archive -Path build/bin/CustomProxy.exe, domains.txt -DestinationPath CustomProxy-Windows-x64.zip
+          Push-Location frontend
+          npm ci
+          npm run build
+          Pop-Location
+          go test -v ./...
+
+      - name: Build Windows App with Wails
+        run: wails build -platform windows/amd64 -s
+
+      - name: Build Windows MSI & ZIP
+        shell: pwsh
+        run: |
+          $root = (Get-Location).Path
+          wix build build/windows/installer/customproxy.wxs -arch x64 -d Version=${{ steps.version.outputs.ver4 }} -d RootDir="$root" -o CustomProxy-Windows-x64.msi
+          Compress-Archive -Path build/bin/CustomProxy.exe, domains.txt -DestinationPath CustomProxy-Windows-x64.zip -Force
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: |
+            CustomProxy-Windows-x64.msi
+            CustomProxy-Windows-x64.zip
+
+  build-macos:
+    name: Build macOS (Universal)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+          cache: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
+
+      - name: Sync Version
+        id: version
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER="${{ github.event.inputs.version }}"
+          fi
+          if [[ -z "$VER" ]]; then
+            VER=$(jq -r '.info.productVersion' wails.json)
+          fi
+          if echo "$VER" | grep -qE '^[0-9]+\.[0-9]+'; then
+            jq --arg v "$VER" '.info.productVersion = $v' wails.json > wails.json.tmp && mv wails.json.tmp wails.json
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Synced macOS version to $VER"
+
+      - name: Build Frontend & Run Go Tests
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+          cd ..
+          go test -v ./...
+
+      - name: Build Universal macOS App with Wails
+        run: wails build -platform darwin/universal -s
+
+      - name: Prepare & Ad-hoc Sign App Bundle
+        id: bundle
+        run: |
+          APP_PATH=$(find build/bin -maxdepth 1 -name "*.app" | head -n 1)
+          if [[ -z "$APP_PATH" ]]; then
+            echo "No .app bundle found in build/bin"
+            exit 1
+          fi
+          cp domains.txt "$APP_PATH/Contents/Resources/domains.txt"
+          codesign --force --deep --sign - "$APP_PATH"
+          echo "app_path=$APP_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Package macOS DMG
+        run: |
+          rm -rf dist_dmg
+          mkdir -p dist_dmg
+          cp -R "${{ steps.bundle.outputs.app_path }}" dist_dmg/
+          ln -s /Applications dist_dmg/Applications
+          hdiutil create -volname "Custom Proxy" -srcfolder dist_dmg -ov -format UDZO CustomProxy-macOS-Universal.dmg
+
+      - name: Package macOS PKG
+        run: |
+          pkgbuild \
+            --component "${{ steps.bundle.outputs.app_path }}" \
+            --install-location /Applications \
+            --identifier com.toanbb.customproxy.pkg \
+            --version "${{ steps.version.outputs.version }}" \
+            CustomProxy-macOS-Universal.pkg
+
+      - name: Upload macOS Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: |
+            CustomProxy-macOS-Universal.dmg
+            CustomProxy-macOS-Universal.pkg
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download All Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: CustomProxy-Windows-x64.zip
+          files: |
+            release-files/CustomProxy-Windows-x64.msi
+            release-files/CustomProxy-Windows-x64.zip
+            release-files/CustomProxy-macOS-Universal.dmg
+            release-files/CustomProxy-macOS-Universal.pkg
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

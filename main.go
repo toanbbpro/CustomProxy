@@ -9,19 +9,14 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
-	"unsafe"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/windows"
-	"golang.org/x/sys/windows/svc"
 )
 
 //go:embed all:frontend/dist
@@ -30,6 +25,7 @@ var assets embed.FS
 var (
 	httpListener   net.Listener
 	httpsListener  net.Listener
+	proxyMutex     sync.Mutex
 	isLogging      bool
 	isSteamEnabled bool
 	logFile        *os.File
@@ -52,7 +48,6 @@ var (
 		},
 	}
 
-
 	customTransport = &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(addr)
@@ -74,25 +69,17 @@ var (
 	}
 )
 
-// ================= HỆ THỐNG QUẢN LÝ ĐƯỜNG DẪN TƯƠNG ĐỐI & CONFIG =================
+// ================= HỆ THỐNG QUẢN LÝ CONFIG =================
 type AppConfig struct {
 	Logging bool `json:"logging"`
 	Steam   bool `json:"steam"`
-}
-
-func getAppPath(filename string) string {
-	exe, err := os.Executable()
-	if err != nil {
-		return filename
-	}
-	return filepath.Join(filepath.Dir(exe), filename)
 }
 
 func loadConfig() {
 	data, err := os.ReadFile(getAppPath("config.json"))
 	if err == nil {
 		var c AppConfig
-		json.Unmarshal(data, &c)
+		_ = json.Unmarshal(data, &c)
 		isLogging = c.Logging
 		isSteamEnabled = c.Steam
 	}
@@ -104,73 +91,12 @@ func saveConfig() {
 	_ = os.WriteFile(getAppPath("config.json"), data, 0644)
 }
 
-// ================= GIAO TIẾP WINDOWS SERVICE =================
-type proxyService struct{}
-
-func (m *proxyService) Execute(args []string, r <-chan svc.ChangeRequest, changes chan<- svc.Status) (ssec bool, errno uint32) {
-	const cmdsAccepted = svc.AcceptStop | svc.AcceptShutdown
-	changes <- svc.Status{State: svc.StartPending}
-
-	loadConfig()
-	go func() {
-		domains := loadDomainsFromFile()
-		updateHosts(domains, true)
-		runProxy()
-	}()
-
-	changes <- svc.Status{State: svc.Running, Accepts: cmdsAccepted}
-
-	for c := range r {
-		switch c.Cmd {
-		case svc.Interrogate:
-			changes <- c.CurrentStatus
-		case svc.Stop, svc.Shutdown:
-			changes <- svc.Status{State: svc.StopPending}
-			stopProxy()
-			domains := loadDomainsFromFile()
-			updateHosts(domains, false)
-			return false, 0
-		}
-	}
-	return false, 0
-}
-
-// ================= ADMIN =================
-func checkAdmin() bool {
-	shell32 := syscall.NewLazyDLL("shell32.dll")
-	proc := shell32.NewProc("IsUserAnAdmin")
-	ret, _, _ := proc.Call()
-	return ret != 0
-}
-
-func elevateAdmin() {
-	exe, _ := os.Executable()
-	cwd, _ := os.Getwd()
-	verb, _ := syscall.UTF16PtrFromString("runas")
-	exePtr, _ := syscall.UTF16PtrFromString(exe)
-	cwdPtr, _ := syscall.UTF16PtrFromString(cwd)
-	argPtr, _ := syscall.UTF16PtrFromString("")
-
-	shell32 := syscall.NewLazyDLL("shell32.dll")
-	proc := shell32.NewProc("ShellExecuteW")
-	proc.Call(0,
-		uintptr(unsafe.Pointer(verb)),
-		uintptr(unsafe.Pointer(exePtr)),
-		uintptr(unsafe.Pointer(argPtr)),
-		uintptr(unsafe.Pointer(cwdPtr)),
-		1,
-	)
-	os.Exit(0)
-}
-
 func main() {
-	isWinService, err := svc.IsWindowsService()
-	if err == nil && isWinService {
-		_ = svc.Run("CustomProxyService", &proxyService{})
+	if tryRunAsService() {
 		return
 	}
 
-	if !checkAdmin() {
+	if !shouldSkipElevate() && !checkAdmin() {
 		elevateAdmin()
 		return
 	}
@@ -181,16 +107,12 @@ func main() {
 	go func() {
 		domains := loadDomainsFromFile()
 		updateHosts(domains, true)
-		runProxy()
+		if !IsServiceRunning() {
+			runProxy()
+		}
 	}()
 
-	programData := os.Getenv("ProgramData")
-	if programData == "" {
-		programData = `C:\ProgramData`
-	}
-	userDataPath := filepath.Join(programData, "CustomProxy_Data")
-
-	err = wails.Run(&options.App{
+	opts := &options.App{
 		Title:            "Custom Proxy v1.4.1 - by ToanBB",
 		Width:            520,
 		Height:           520,
@@ -206,11 +128,11 @@ func main() {
 				updateHosts(domains, false)
 			}
 		},
-		Bind:    []interface{}{app},
-		Windows: &windows.Options{WebviewUserDataPath: userDataPath},
-	})
+		Bind: []interface{}{app},
+	}
+	platformAppOptions(opts)
 
-	if err != nil {
+	if err := wails.Run(opts); err != nil {
 		println("Error:", err.Error())
 	}
 }
@@ -240,7 +162,11 @@ func writeLog(message string) {
 			logFile.Close()
 			filename := fmt.Sprintf("proxy-log-%s.log", time.Now().Format("20060102_150405"))
 			path := filepath.Join(logDir, filename)
-			f, _ := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+			f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+			if err != nil {
+				logFile = nil
+				return
+			}
 			logFile = f
 		}
 	}
@@ -408,10 +334,12 @@ func collectCandidateIPs(domain string) []string {
 
 // ================= HOSTS =================
 func loadDomainsFromFile() []string {
-	data, err := os.ReadFile(getAppPath("domains.txt"))
+	domainsPath := getAppPath("domains.txt")
+	data, err := os.ReadFile(domainsPath)
 	if err != nil {
-		_ = os.WriteFile(getAppPath("domains.txt"), []byte("example.com\napi.example.com"), 0644)
-		return []string{"example.com", "api.example.com"}
+		seed := readSeedDomains()
+		_ = os.WriteFile(domainsPath, seed, 0644)
+		data = seed
 	}
 	var domains []string
 	for _, line := range strings.Split(string(data), "\n") {
@@ -423,88 +351,58 @@ func loadDomainsFromFile() []string {
 	return domains
 }
 
-func updateHosts(domains []string, enable bool) {
-	hostsPath := `C:\Windows\System32\drivers\etc\hosts`
-	content, err := os.ReadFile(hostsPath)
-	if err != nil {
-		writeLog("Lỗi đọc file hosts: " + err.Error())
-		return
-	}
-
-	lines := strings.Split(strings.ReplaceAll(string(content), "\r\n", "\n"), "\n")
-	var newLines []string
-	for _, line := range lines {
-		if !strings.Contains(line, "# CustomProxy") {
-			newLines = append(newLines, line)
-		}
-	}
-
-	if enable {
-		active := append([]string{}, domains...)
-		if isSteamEnabled {
-			active = append(active, steamDomains...)
-		}
-		set := make(map[string]bool)
-		for _, d := range active {
-			d = strings.TrimSpace(d)
-			if d != "" && !set[d] {
-				set[d] = true
-				newLines = append(newLines, fmt.Sprintf("127.0.0.1 %s # CustomProxy", d))
-			}
-		}
-	}
-
-	output := strings.Join(newLines, "\r\n") + "\r\n"
-	_ = os.WriteFile(hostsPath, []byte(output), 0644)
-
-	cmd := exec.Command("ipconfig", "/flushdns")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	_ = cmd.Run()
-
-	writeLog(fmt.Sprintf("Đã cập nhật file hosts (Tổng số dòng: %d)", len(domains)))
-}
-
 // ================= PROXY SERVER =================
 func runProxy() {
-	var err error
+	proxyMutex.Lock()
+	defer proxyMutex.Unlock()
 
-	httpListener, err = net.Listen("tcp", "127.0.0.1:80")
-	if err == nil {
-		writeLog("HTTP Proxy lắng nghe cổng 80...")
-		go http.Serve(httpListener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			start := time.Now()
-			r.RequestURI = ""
-			r.URL.Scheme = "https"
-			r.URL.Host = r.Host
-			resp, err := customHTTPClient.Do(r)
-			if err != nil {
-				writeLog(fmt.Sprintf("[HTTP-ERR] %s %s -> %v", r.Method, r.Host, err))
-				http.Error(w, err.Error(), http.StatusBadGateway)
-				return
-			}
-			defer resp.Body.Close()
-			for k, v := range resp.Header {
-				w.Header()[k] = v
-			}
-			w.WriteHeader(resp.StatusCode)
-			written, _ := io.Copy(w, resp.Body)
-			writeLog(fmt.Sprintf("[HTTP] %s http://%s%s -> %d (%d bytes, %v)",
-				r.Method, r.Host, r.URL.Path, resp.StatusCode, written, time.Since(start)))
-		}))
-	}
-
-	httpsListener, err = net.Listen("tcp", "127.0.0.1:443")
-	if err == nil {
-		writeLog("HTTPS SNI Proxy lắng nghe cổng 443...")
-		go func() {
-			for {
-				clientConn, err := httpsListener.Accept()
+	if httpListener == nil {
+		l, err := net.Listen("tcp", "127.0.0.1:80")
+		if err != nil {
+			writeLog(fmt.Sprintf("[HTTP-ERR] Không thể lắng nghe cổng 80: %v", err))
+		} else {
+			httpListener = l
+			writeLog("HTTP Proxy lắng nghe cổng 80...")
+			go http.Serve(l, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				start := time.Now()
+				r.RequestURI = ""
+				r.URL.Scheme = "https"
+				r.URL.Host = r.Host
+				resp, err := customHTTPClient.Do(r)
 				if err != nil {
+					writeLog(fmt.Sprintf("[HTTP-ERR] %s %s -> %v", r.Method, r.Host, err))
+					http.Error(w, err.Error(), http.StatusBadGateway)
 					return
 				}
-				go handleHTTPSConnection(clientConn)
-			}
-		}()
+				defer resp.Body.Close()
+				for k, v := range resp.Header {
+					w.Header()[k] = v
+				}
+				w.WriteHeader(resp.StatusCode)
+				written, _ := io.Copy(w, resp.Body)
+				writeLog(fmt.Sprintf("[HTTP] %s http://%s%s -> %d (%d bytes, %v)",
+					r.Method, r.Host, r.URL.Path, resp.StatusCode, written, time.Since(start)))
+			}))
+		}
+	}
+
+	if httpsListener == nil {
+		l, err := net.Listen("tcp", "127.0.0.1:443")
+		if err != nil {
+			writeLog(fmt.Sprintf("[HTTPS-ERR] Không thể lắng nghe cổng 443: %v", err))
+		} else {
+			httpsListener = l
+			writeLog("HTTPS SNI Proxy lắng nghe cổng 443...")
+			go func() {
+				for {
+					clientConn, err := l.Accept()
+					if err != nil {
+						return
+					}
+					go handleHTTPSConnection(clientConn)
+				}
+			}()
+		}
 	}
 }
 
@@ -747,21 +645,16 @@ func sendClientHelloChunked(conn net.Conn, data []byte) error {
 }
 
 func stopProxy() {
+	proxyMutex.Lock()
+	defer proxyMutex.Unlock()
+
 	if httpListener != nil {
 		_ = httpListener.Close()
+		httpListener = nil
 	}
 	if httpsListener != nil {
 		_ = httpsListener.Close()
+		httpsListener = nil
 	}
 	writeLog("Đã dừng Proxy")
-}
-
-func IsServiceRunning() bool {
-	cmd := exec.Command("sc", "query", "CustomProxyService")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	out, err := cmd.Output()
-	if err != nil {
-		return false
-	}
-	return strings.Contains(string(out), "RUNNING")
 }

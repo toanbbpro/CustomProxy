@@ -7,9 +7,7 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -24,7 +22,7 @@ func (a *App) startup(ctx context.Context) { a.ctx = ctx }
 func (a *App) LoadDomains() string {
 	data, err := os.ReadFile(getAppPath("domains.txt"))
 	if err != nil {
-		return "example.com\napi.example.com"
+		return string(readSeedDomains())
 	}
 	return string(data)
 }
@@ -102,47 +100,15 @@ func (a *App) ToggleSteamProxy(enable bool) string {
 func (a *App) OpenLogFolder() {
 	logDir := getAppPath("logs")
 	_ = os.MkdirAll(logDir, 0755)
-	_ = exec.Command("explorer", logDir).Start()
+	platformOpenPath(logDir)
 }
 
 func (a *App) OpenHomePage() {
-	cmd := exec.Command("cmd", "/c", "start", "https://github.com/toanbbpro/CustomProxy")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	_ = cmd.Start()
+	platformOpenURL("https://github.com/toanbbpro/CustomProxy")
 }
 
 func (a *App) ManageService(action string) string {
-	exePath, err := os.Executable()
-	if err != nil {
-		return "Không lấy được đường dẫn file"
-	}
-	switch action {
-	case "install":
-		cmdStr := fmt.Sprintf(`sc create CustomProxyService binPath= "%s" start= auto`, exePath)
-		cmd1 := exec.Command("cmd", "/c", cmdStr)
-		cmd1.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-		if err := cmd1.Run(); err != nil {
-			return "Lỗi tạo Service: " + err.Error()
-		}
-		cmd2 := exec.Command("cmd", "/c", "sc start CustomProxyService")
-		cmd2.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-		if err := cmd2.Run(); err != nil {
-			return "Đã cài Service nhưng chưa khởi động được: " + err.Error()
-		}
-		return "Đã cài Service thành công! / Service installed!"
-	case "uninstall":
-		cmd1 := exec.Command("cmd", "/c", "sc stop CustomProxyService")
-		cmd1.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-		_ = cmd1.Run()
-		cmd2 := exec.Command("cmd", "/c", "sc delete CustomProxyService")
-		cmd2.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-		if err := cmd2.Run(); err != nil {
-			return "Lỗi gỡ Service: " + err.Error()
-		}
-		return "Đã gỡ Service thành công! / Service uninstalled!"
-	default:
-		return "Thao tác không hợp lệ"
-	}
+	return platformManageService(action)
 }
 
 // ================= TEST IP BẰNG TLS HANDSHAKE THẬT =================
@@ -209,7 +175,7 @@ func (a *App) TestDoHForDomain(domain string) string {
 			continue
 		}
 		conn.Close()
-		// Test TLS cert (chỉ cho 3 IP đầu để tránh chậm)
+		// Test TLS cert (chỉ cho 5 IP đầu để tránh chậm)
 		if len(results) < 5 {
 			results = append(results, testTLSCert(ip, domain))
 		} else {

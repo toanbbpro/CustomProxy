@@ -45,4 +45,14 @@
 
 Cài đặt Wails CLI nếu bạn chưa có:
 ```bash
-go install [github.com/wailsapp/wails/v2/cmd/wails@latest](https://github.com/wailsapp/wails/v2/cmd/wails@latest)
+go install github.com/wailsapp/wails/v2/cmd/wails@latest
+```
+
+### 🍎 Lưu ý cho macOS (Bản chưa Notarize)
+
+1. Mở `CustomProxy-macOS-Universal.dmg` và kéo `CustomProxy.app` vào **Applications**.
+2. Nếu macOS Gatekeeper chặn khi mở lần đầu, vào **System Settings → Privacy & Security → Open Anyway**, hoặc chạy:
+   ```bash
+   xattr -cr /Applications/CustomProxy.app
+   ```
+3. `domains.txt`, `config.json` và `logs/` được lưu tại `/Library/Application Support/CustomProxy`. Khi dev UI không cần hỏi mật khẩu root: `CUSTOMPROXY_NO_ELEVATE=1 wails dev`.

@@ -1,0 +1,67 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+    <Package Name="Custom Proxy"
+             Manufacturer="ToanBB"
+             Version="$(var.Version)"
+             UpgradeCode="9f4a8d2c-7e11-4b65-a9c3-1d8e7f2b4a10"
+             Scope="perMachine">
+
+        <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+        <MediaTemplate EmbedCab="yes" />
+
+        <Icon Id="AppIcon.ico" SourceFile="$(var.RootDir)\build\windows\icon.ico" />
+        <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+
+        <Feature Id="MainFeature" Title="Custom Proxy" Level="1">
+            <ComponentRef Id="MainExecutable" />
+            <ComponentRef Id="DefaultDomains" />
+            <ComponentRef Id="StartMenuShortcut" />
+            <ComponentRef Id="DesktopShortcut" />
+        </Feature>
+
+        <StandardDirectory Id="ProgramFiles64Folder">
+            <Directory Id="INSTALLFOLDER" Name="CustomProxy">
+                <Component Id="MainExecutable" Guid="3a7c5e91-2b44-4f88-9d12-6e4a8c3b9011">
+                    <File Id="CustomProxyExe" Source="$(var.RootDir)\build\bin\CustomProxy.exe" KeyPath="yes" />
+                </Component>
+                <Component Id="DefaultDomains" Guid="4b8d6f02-3c55-4a99-8e23-7f5b9d4c0122">
+                    <File Id="DomainsTxt" Source="$(var.RootDir)\domains.txt" KeyPath="yes" />
+                </Component>
+            </Directory>
+        </StandardDirectory>
+
+        <StandardDirectory Id="ProgramMenuFolder">
+            <Directory Id="ApplicationProgramsFolder" Name="Custom Proxy">
+                <Component Id="StartMenuShortcut" Guid="5c9e7a13-4d66-4baa-9f34-8a6c0e5d1233">
+                    <Shortcut Id="CustomProxyStartShortcut"
+                              Name="Custom Proxy"
+                              Description="DPI Bypass Proxy for Steam and Custom Domains"
+                              Target="[INSTALLFOLDER]CustomProxy.exe"
+                              WorkingDirectory="INSTALLFOLDER" />
+                    <RemoveFolder Id="RemoveStartMenuFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
+                    <RegistryValue Root="HKCU"
+                                   Key="Software\ToanBB\CustomProxy"
+                                   Name="StartMenuShortcut"
+                                   Type="integer"
+                                   Value="1"
+                                   KeyPath="yes" />
+                </Component>
+            </Directory>
+        </StandardDirectory>
+
+        <StandardDirectory Id="DesktopFolder">
+            <Component Id="DesktopShortcut" Guid="6d0f8b24-5e77-4cbb-af45-9b7d1f6e2344">
+                <Shortcut Id="CustomProxyDesktopShortcut"
+                          Name="Custom Proxy"
+                          Description="DPI Bypass Proxy for Steam and Custom Domains"
+                          Target="[INSTALLFOLDER]CustomProxy.exe"
+                          WorkingDirectory="INSTALLFOLDER" />
+                <RegistryValue Root="HKCU"
+                               Key="Software\ToanBB\CustomProxy"
+                               Name="DesktopShortcut"
+                               Type="integer"
+                               Value="1"
+                               KeyPath="yes" />
+            </Component>
+        </StandardDirectory>
+    </Package>
+</Wix>

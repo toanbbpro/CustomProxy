@@ -45,4 +45,14 @@ To develop or build the project from source, ensure you have the following insta
 
 Install Wails CLI if you haven't already:
 ```bash
-go install [github.com/wailsapp/wails/v2/cmd/wails@latest](https://github.com/wailsapp/wails/v2/cmd/wails@latest)
+go install github.com/wailsapp/wails/v2/cmd/wails@latest
+```
+
+### 🍎 macOS Notes (Unsigned / Non-Notarized Builds)
+
+1. Open `CustomProxy-macOS-Universal.dmg` and drag `CustomProxy.app` into **Applications**.
+2. If macOS Gatekeeper blocks the first launch, open **System Settings → Privacy & Security → Open Anyway**, or run:
+   ```bash
+   xattr -cr /Applications/CustomProxy.app
+   ```
+3. Config, domains, and logs are stored in `/Library/Application Support/CustomProxy`. For local UI development without root prompt: `CUSTOMPROXY_NO_ELEVATE=1 wails dev`.
