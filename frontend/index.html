@@ -395,7 +395,7 @@
 <body>
     <main class="card">
         <header class="header">
-            <h1 id="lbl_title">Custom Proxy v1.4.3</h1>
+            <h1 id="lbl_title">Custom Proxy v1.4.4</h1>
             <div class="lang-switch">
                 <button type="button" class="lang-flag-btn" id="btn-lang-toggle" onclick="toggleLanguage()" aria-label="Switch language"></button>
             </div>
@@ -468,7 +468,7 @@
             vi: `<svg viewBox="0 0 900 600" aria-hidden="true"><rect width="900" height="600" fill="#da251d"/><polygon points="450,150 488,268 612,268 512,341 550,459 450,386 350,459 388,341 288,268 412,268" fill="#ffff00"/></svg>`,
             en: `<svg viewBox="0 0 741 390" aria-hidden="true"><rect width="741" height="390" fill="#b22234"/><path d="M0,30H741M0,90H741M0,150H741M0,210H741M0,270H741M0,330H741" stroke="#fff" stroke-width="30"/><rect width="296.4" height="210" fill="#3c3b6e"/></svg>`
         };
-        let currentVersion = "1.4.3";
+        let currentVersion = "1.4.4";
         const i18n = {
             vi: {
                 title: "Custom Proxy",
@@ -595,21 +595,22 @@
 
         txtDomains.addEventListener('keydown', async (e) => {
             if (!isMacOS || !e.metaKey || e.ctrlKey || e.altKey) return;
-            const key = e.key.toLowerCase();
-            if (key === 'v') {
+            const key = (e.key || '').toLowerCase();
+            const code = e.code || '';
+            if (key === 'v' || code === 'KeyV') {
                 e.preventDefault();
                 if (Date.now() - lastPasteAt < 150) return;
                 lastPasteAt = Date.now();
                 const text = await readClipboardFallback(null);
                 insertPastedText(text);
-            } else if (key === 'c') {
+            } else if (key === 'c' || code === 'KeyC') {
                 const start = txtDomains.selectionStart ?? 0;
                 const end = txtDomains.selectionEnd ?? 0;
                 if (end > start && window.go?.main?.App?.SetClipboardText) {
                     e.preventDefault();
                     await window.go.main.App.SetClipboardText(txtDomains.value.slice(start, end));
                 }
-            } else if (key === 'x') {
+            } else if (key === 'x' || code === 'KeyX') {
                 const start = txtDomains.selectionStart ?? 0;
                 const end = txtDomains.selectionEnd ?? 0;
                 if (end > start && window.go?.main?.App?.SetClipboardText) {
@@ -618,7 +619,7 @@
                     txtDomains.value = txtDomains.value.slice(0, start) + txtDomains.value.slice(end);
                     txtDomains.setSelectionRange(start, start);
                 }
-            } else if (key === 'a') {
+            } else if (key === 'a' || code === 'KeyA') {
                 e.preventDefault();
                 txtDomains.select();
             }

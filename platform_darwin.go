@@ -284,6 +284,34 @@ func getConsoleSessionUser() (string, string) {
 	return uid, user
 }
 
+func runInConsoleSession(stdinText string, args ...string) (string, error) {
+	uid, user := getConsoleSessionUser()
+	if uid == "" {
+		return "", fmt.Errorf("no active console user")
+	}
+
+	// launchctl asuser MUST run as root before dropping privileges with sudo -u
+	candidates := [][]string{
+		append([]string{"/bin/launchctl", "asuser", uid, "/usr/bin/sudo", "-n", "-u", user}, args...),
+		append([]string{"/bin/launchctl", "asuser", uid}, args...),
+	}
+
+	var lastErr error
+	for _, argv := range candidates {
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Env = append(os.Environ(), "LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8")
+		if stdinText != "" {
+			cmd.Stdin = strings.NewReader(stdinText)
+		}
+		out, err := cmd.Output()
+		if err == nil {
+			return string(out), nil
+		}
+		lastErr = err
+	}
+	return "", lastErr
+}
+
 func platformGetClipboardText(ctx context.Context) string {
 	if os.Geteuid() != 0 && ctx != nil {
 		if text, err := wailsRuntime.ClipboardGetText(ctx); err == nil && text != "" {
@@ -292,12 +320,11 @@ func platformGetClipboardText(ctx context.Context) string {
 	}
 
 	if os.Geteuid() == 0 {
-		if uid, user := getConsoleSessionUser(); uid != "" {
-			cmd := exec.Command("sudo", "-n", "-u", user, "launchctl", "asuser", uid, "/usr/bin/pbpaste")
-			cmd.Env = append(os.Environ(), "LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8")
-			if out, err := cmd.Output(); err == nil {
-				return string(out)
-			}
+		if out, err := runInConsoleSession("", "/usr/bin/pbpaste"); err == nil && out != "" {
+			return out
+		}
+		if out, err := runInConsoleSession("", "/usr/bin/osascript", "-e", "the clipboard as text"); err == nil && out != "" {
+			return strings.TrimRight(out, "\r\n")
 		}
 	}
 
@@ -317,13 +344,8 @@ func platformSetClipboardText(ctx context.Context, text string) {
 	}
 
 	if os.Geteuid() == 0 {
-		if uid, user := getConsoleSessionUser(); uid != "" {
-			cmd := exec.Command("sudo", "-n", "-u", user, "launchctl", "asuser", uid, "/usr/bin/pbcopy")
-			cmd.Env = append(os.Environ(), "LANG=en_US.UTF-8", "LC_ALL=en_US.UTF-8")
-			cmd.Stdin = strings.NewReader(text)
-			if err := cmd.Run(); err == nil {
-				return
-			}
+		if _, err := runInConsoleSession(text, "/usr/bin/pbcopy"); err == nil {
+			return
 		}
 	}
 
